@@ -1,0 +1,20 @@
+{
+  "version": "web-0.1",
+  "status": "provisional",
+  "description": "Local educational competencies, not an accredited framework or calibrated assessment rubric.",
+  "skills": [
+    {"id": "web", "name": "Web security", "parent": null, "prerequisites": [], "criteria": []},
+    {"id": "web.http", "name": "HTTP fundamentals", "parent": "web", "prerequisites": [], "criteria": ["Explain the roles of methods, status codes, headers, cookies and request bodies.", "Use a captured request and response to support a specific hypothesis."]},
+    {"id": "web.authentication", "name": "Authentication and sessions", "parent": "web", "prerequisites": ["web.http"], "criteria": ["Distinguish proof of identity from authorization.", "Explain session lifecycle, cookie controls and a relevant failure mode."]},
+    {"id": "web.authorization", "name": "Authorization and access control", "parent": "web", "prerequisites": ["web.http", "web.authentication"], "criteria": ["Identify a server-side authorization boundary and compare permissions across identities.", "Explain the root cause and propose a server-side access-control correction."]},
+    {"id": "web.injection", "name": "Injection", "parent": "web", "prerequisites": [], "criteria": []},
+    {"id": "web.injection.sql", "name": "SQL injection", "parent": "web.injection", "prerequisites": ["web.http"], "criteria": ["Explain how untrusted input changes a query's intended structure.", "Interpret controlled observations and explain parameterized-query remediation."]},
+    {"id": "web.client", "name": "Client-side security", "parent": "web", "prerequisites": [], "criteria": []},
+    {"id": "web.client.xss", "name": "Cross-site scripting", "parent": "web.client", "prerequisites": ["web.http"], "criteria": ["Identify an input's output context and distinguish encoding from filtering.", "Explain the source-to-sink path and a context-appropriate defense."]},
+    {"id": "web.server", "name": "Server-side security", "parent": "web", "prerequisites": [], "criteria": []},
+    {"id": "web.server.ssrf", "name": "Server-side request forgery", "parent": "web.server", "prerequisites": ["web.http"], "criteria": ["Explain the trust boundary crossed by a server-initiated request.", "Account for redirects, address resolution and network policy in remediation."]},
+    {"id": "web.api", "name": "API security", "parent": "web", "prerequisites": [], "criteria": []},
+    {"id": "web.api.authorization", "name": "API object and function authorization", "parent": "web.api", "prerequisites": ["web.authorization"], "criteria": ["Distinguish object-level from function-level permission checks.", "Compare authorized API observations without inferring broad mastery from a single endpoint."]},
+    {"id": "web.source_review", "name": "Source code review", "parent": "web", "prerequisites": ["web.http"], "criteria": ["Trace an untrusted value through a relevant source-to-sink path.", "Separate a plausible code finding from a demonstrated runtime outcome."]}
+  ]
+}

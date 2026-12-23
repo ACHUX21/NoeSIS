@@ -1,0 +1,113 @@
+{
+  "version": "retired-ctf-0.1",
+  "ontology_version": "web-0.1",
+  "sources": [
+    {
+      "id": "owasp-juice-shop",
+      "name": "OWASP Juice Shop",
+      "repository": "https://github.com/juice-shop/juice-shop",
+      "revision": "bbcf269708853b5b0456566e66f812e9104117cc",
+      "release_label": "20.5.0 (package.json at pinned revision)",
+      "metadata_path": "data/static/challenges.yml",
+      "metadata_sha256": "09e98ee2b10d10cc7ec3e749c4e251928f935db51dd6fc9e94fe40f8ce012c92",
+      "license_path": "LICENSE",
+      "license_sha256": "fa4ca6d61009e537c953f1c0b8455dd66d69f810888546c48db8ea05f0713093",
+      "license_spdx": "MIT",
+      "license_status": "reviewed",
+      "reviewed_at": "2026-12-07",
+      "attribution": "Bjoern Kimminich & the OWASP Juice Shop contributors, 2014–2026",
+      "access_note": "Use only your own or an explicitly authorized isolated lab. The project's public demo is not authorized for challenge play. NoeSIS does not provision or verify a lab.",
+      "spoiler_warning": "The repository and challenge metadata can contain hints, implementation details and solutions. Opening source may expose answers."
+    }
+  ],
+  "entries": [
+    {
+      "id": "juice-shop.admin-section",
+      "version": "1",
+      "source_id": "owasp-juice-shop",
+      "upstream_key": "adminSectionChallenge",
+      "title": "Admin Section",
+      "description": "Investigate access to a restricted administrative area in an authorized Juice Shop lab. Record what the application exposes and explain the permission boundary.",
+      "family_id": "juice-shop.access-control",
+      "family_rationale": "Conservative grouping of Juice Shop access-control challenges; not a calibrated transfer-test classification.",
+      "difficulty": "introductory",
+      "upstream_difficulty": 2,
+      "skill_ids": ["web.authorization"],
+      "prerequisites": ["web.http", "web.authentication"],
+      "learning_objectives": ["Distinguish discovering an administrative interface from proving that its server-side operations are authorized.", "Support an authorization-boundary explanation with learner-collected observations."],
+      "review": {
+        "status": "reviewed",
+        "scope": "metadata_and_educational_mapping",
+        "method": "AI-assisted developer inspection of pinned upstream metadata and license",
+        "reviewed_at": "2026-12-07",
+        "notes": "Approved only as linked guided-tracking metadata. No launch, isolation, objective validation or grading was tested."
+      }
+    },
+    {
+      "id": "juice-shop.view-basket",
+      "version": "1",
+      "source_id": "owasp-juice-shop",
+      "upstream_key": "basketAccessChallenge",
+      "title": "View Basket",
+      "description": "Study shopping-basket access boundaries in an authorized Juice Shop lab. Explain which identity should be allowed to observe each object, using your own evidence.",
+      "family_id": "juice-shop.access-control",
+      "family_rationale": "Conservative grouping of Juice Shop access-control challenges; known family exposure warrants a warning, not a claim that two tasks are equivalent.",
+      "difficulty": "introductory",
+      "upstream_difficulty": 2,
+      "skill_ids": ["web.authorization", "web.api.authorization"],
+      "prerequisites": ["web.http", "web.authentication", "web.authorization"],
+      "learning_objectives": ["Explain the distinction between object identity and permission to access an object.", "Describe an object-level authorization finding with reproducible observations and a proposed server-side correction."],
+      "review": {
+        "status": "reviewed",
+        "scope": "metadata_and_educational_mapping",
+        "method": "AI-assisted developer inspection of pinned upstream metadata and license",
+        "reviewed_at": "2026-12-07",
+        "notes": "Guided tracking only. The learner supplies an authorized lab; runtime and objective validation remain unqualified."
+      }
+    },
+    {
+      "id": "juice-shop.dom-xss",
+      "version": "1",
+      "source_id": "owasp-juice-shop",
+      "upstream_key": "localXssChallenge",
+      "title": "DOM XSS",
+      "description": "Examine a client-side input-to-output path in an authorized Juice Shop lab. Document the browser behavior you observe and explain the relevant trust boundary.",
+      "family_id": "juice-shop.client-side-xss",
+      "family_rationale": "Conservative platform-specific grouping for client-side XSS variants; similarity and difficulty are not calibrated.",
+      "difficulty": "introductory",
+      "upstream_difficulty": 1,
+      "skill_ids": ["web.client.xss"],
+      "prerequisites": ["web.http"],
+      "learning_objectives": ["Describe an untrusted source, an output context and the browser behavior that supports your interpretation.", "Explain a context-appropriate defense without equating challenge completion with general XSS mastery."],
+      "review": {
+        "status": "reviewed",
+        "scope": "metadata_and_educational_mapping",
+        "method": "AI-assisted developer inspection of pinned upstream metadata and license",
+        "reviewed_at": "2026-12-07",
+        "notes": "No payloads or upstream hints are included in the catalog. Metadata review is not runtime qualification."
+      }
+    },
+    {
+      "id": "juice-shop.login-admin",
+      "version": "1",
+      "source_id": "owasp-juice-shop",
+      "upstream_key": "loginAdminChallenge",
+      "title": "Login Admin",
+      "description": "Investigate an authentication-related injection challenge in an authorized Juice Shop lab. Explain how the observed behavior relates to intended query and authentication semantics.",
+      "family_id": "juice-shop.authentication-injection",
+      "family_rationale": "Conservative grouping of authentication-query injection variants within Juice Shop; not independent-assessment calibration.",
+      "difficulty": "introductory",
+      "upstream_difficulty": 2,
+      "skill_ids": ["web.injection.sql", "web.authentication"],
+      "prerequisites": ["web.http"],
+      "learning_objectives": ["Use controlled learner observations to explain how untrusted input can alter intended query behavior.", "Distinguish a demonstrated authentication outcome from a claim of broad injection proficiency."],
+      "review": {
+        "status": "reviewed",
+        "scope": "metadata_and_educational_mapping",
+        "method": "AI-assisted developer inspection of pinned upstream metadata and license",
+        "reviewed_at": "2026-12-07",
+        "notes": "Only original educational summaries and source references are bundled, not solvers, flags or lab code."
+      }
+    }
+  ]
+}

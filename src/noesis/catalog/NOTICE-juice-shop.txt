@@ -1,0 +1,31 @@
+Catalog attribution: OWASP Juice Shop
+Repository: https://github.com/juice-shop/juice-shop
+Reviewed source revision: bbcf269708853b5b0456566e66f812e9104117cc
+Challenge names and identifiers are attributed to their upstream project.
+Educational summaries and mappings are NoeSIS metadata, not upstream solutions.
+No challenge implementation, flags, hints or solvers are bundled here.
+
+Upstream MIT license at the reviewed revision:
+
+Copyright (c) 2014-2026 Bjoern Kimminich & the OWASP Juice Shop contributors
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.

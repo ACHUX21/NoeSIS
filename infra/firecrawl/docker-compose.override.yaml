@@ -1,0 +1,68 @@
+# Local development defaults for the Firecrawl Docker Compose stack.
+# Keep the API on localhost and lower the memory caps for a 16 GiB host.
+services:
+  api:
+    image: ghcr.io/firecrawl/firecrawl:2.11.162
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:${PORT:-3002}:${INTERNAL_PORT:-3002}"
+    environment:
+      NUM_WORKERS_PER_QUEUE: "1"
+      MAX_CONCURRENT_JOBS: "1"
+      BROWSER_POOL_SIZE: "1"
+      CRAWL_CONCURRENT_REQUESTS: "2"
+      NUQ_WORKER_COUNT: "1"
+    cpus: 2.0
+    mem_limit: 3G
+    memswap_limit: 3G
+    depends_on:
+      nuq-postgres:
+        condition: service_started
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          node -e "fetch('http://127.0.0.1:${INTERNAL_PORT:-3002}/v0/health/readiness').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  playwright-service:
+    image: ghcr.io/firecrawl/playwright-service:latest
+    restart: unless-stopped
+    environment:
+      MAX_CONCURRENT_PAGES: "2"
+    cpus: 1.0
+    mem_limit: 1G
+    memswap_limit: 1G
+
+  nuq-postgres:
+    image: ghcr.io/firecrawl/nuq-postgres:latest
+    restart: unless-stopped
+    mem_limit: 384M
+    memswap_limit: 384M
+    volumes:
+      - firecrawl-postgres:/var/lib/postgresql/data
+
+  redis:
+    image: public.ecr.aws/docker/library/redis:alpine
+    restart: unless-stopped
+    mem_limit: 128M
+    memswap_limit: 128M
+    command: redis-server --bind 0.0.0.0 --appendonly yes
+    volumes:
+      - firecrawl-redis:/data
+
+  rabbitmq:
+    image: public.ecr.aws/docker/library/rabbitmq:3-management
+    restart: unless-stopped
+    mem_limit: 384M
+    memswap_limit: 384M
+    volumes:
+      - firecrawl-rabbitmq:/var/lib/rabbitmq
+
+volumes:
+  firecrawl-postgres:
+  firecrawl-redis:
+  firecrawl-rabbitmq:

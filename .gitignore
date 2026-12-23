@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.pytest_cache/
+.ruff_cache/
+dist/
+node_modules/
+*.egg-info/
+.DS_Store
+# Local Firecrawl checkout and secrets
+infra/firecrawl/.firecrawl/
+infra/firecrawl/.env

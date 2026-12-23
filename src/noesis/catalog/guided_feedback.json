@@ -1,0 +1,51 @@
+{
+  "version": "guided-feedback-0.1",
+  "ontology_version": "web-0.1",
+  "review": {
+    "scope": "formative_criteria_and_calculation_rules",
+    "method": "AI-assisted developer review; not independent educational validation",
+    "reviewed_at": "2026-12-09",
+    "status": "provisional",
+    "limitations": "Not calibrated against expert grading or learner outcomes. Learner self-review does not verify correctness, runtime success, independence or mastery."
+  },
+  "dimensions": [
+    {"id": "theory", "weight": 15},
+    {"id": "practical", "weight": 25},
+    {"id": "independence", "weight": 20},
+    {"id": "methodology", "weight": 15},
+    {"id": "transfer", "weight": 15},
+    {"id": "retention", "weight": 10}
+  ],
+  "criteria": [
+    {
+      "id": "conceptual_model",
+      "dimension": "theory",
+      "description": "Explain the relevant mechanism and trust boundary using this competency's observable anchors.",
+      "demonstrated": "The cited explanation addresses the relevant anchors accurately, distinguishes cause from symptom, and states meaningful limits.",
+      "partial": "Some relevant concepts are correct, but the explanation omits or confuses an important mechanism, boundary or limitation.",
+      "not_demonstrated": "Cited learner reasoning contains a specific, explained conceptual error. Missing material alone is not failure."
+    },
+    {
+      "id": "investigation_plan",
+      "dimension": "methodology",
+      "description": "State a testable hypothesis and a bounded, authorized comparison that could distinguish it from alternatives.",
+      "demonstrated": "The learner connects a hypothesis, controlled comparison, expected observations and authorized scope.",
+      "partial": "A plausible investigation is described, but a control, prediction or scope limitation is missing.",
+      "not_demonstrated": "Cited learner reasoning proposes an investigation that cannot distinguish its stated hypothesis, with an explicit reason."
+    },
+    {
+      "id": "evidence_interpretation",
+      "dimension": "methodology",
+      "description": "Connect a conclusion to specific observations and identify uncertainty without claiming unverified runtime success.",
+      "demonstrated": "The learner cites relevant observations, considers an alternative, and separates observation from inference.",
+      "partial": "Observations support part of the conclusion, but an alternative or important limitation is not addressed.",
+      "not_demonstrated": "Cited learner reasoning draws a specific conclusion contradicted by its observations, with an explicit reason."
+    }
+  ],
+  "judgment_values": {"demonstrated": 100, "partial": 50, "not_demonstrated": 0, "insufficient_evidence": null},
+  "dimension_rule": "equal_criteria_require_complete_dimension",
+  "composite_rule": "suppress_until_all_dimensions_assessed",
+  "correlation_rule": "latest_review_per_attempt_skill_criterion_no_cross_attempt_aggregation",
+  "excluded_outcomes": ["infrastructure_failure", "invalid_lab"],
+  "mastery_promotion": "disabled"
+}
