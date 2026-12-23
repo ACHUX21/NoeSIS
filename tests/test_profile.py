@@ -44,3 +44,34 @@ def test_corrupt_profile_returns_empty(tmp_path):
     path = tmp_path / "profile.json"
     path.write_text("{not json", "utf-8")
     assert ProfileStore(path).load() == UserProfile()
+
+
+def test_avatar_save_validate_replace_and_delete(tmp_path):
+    import pytest
+
+    store = ProfileStore(tmp_path / "profile.json")
+    assert store.load_avatar() is None
+    assert store.public_payload()["has_avatar"] is False
+
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    payload = store.save_avatar(png_bytes)
+    assert payload["has_avatar"] is True
+    assert payload["avatar_url"].startswith("/api/profile/avatar?v=")
+    assert stat.S_IMODE((tmp_path / "avatar.png").stat().st_mode) == 0o600
+    assert store.load_avatar() == (png_bytes, "image/png")
+
+    # Uploading JPEG replaces old PNG file so no orphan remains.
+    jpg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+    store.save_avatar(jpg_bytes)
+    assert not (tmp_path / "avatar.png").exists()
+    assert (tmp_path / "avatar.jpg").exists()
+    assert store.load_avatar() == (jpg_bytes, "image/jpeg")
+
+    # SVG and arbitrary payloads are rejected.
+    with pytest.raises(ValueError, match="Unsupported"):
+        store.save_avatar(b"<svg onload=alert(1)></svg>")
+
+    deleted = store.delete_avatar()
+    assert deleted["has_avatar"] is False
+    assert deleted["avatar_url"] is None
+    assert store.load_avatar() is None

@@ -73,6 +73,8 @@ export interface UserProfile {
   location: string;
   ctf_team: string;
   bio: string;
+  has_avatar?: boolean;
+  avatar_url?: string | null;
 }
 
 export interface AgentSpec {

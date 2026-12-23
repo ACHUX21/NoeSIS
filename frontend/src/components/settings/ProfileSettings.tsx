@@ -1,9 +1,69 @@
+import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import type { UserProfile } from "../../types";
 import { Icon, type IconName } from "../icons";
 import { cardClass, inputClass, labelClass } from "./shared";
 
+type ProfileTextKey = keyof Pick<
+  UserProfile,
+  "display_name" | "username" | "email" | "github" | "linkedin" | "website" | "location" | "ctf_team" | "bio"
+>;
+
+const PROFILE_TEXT_KEYS: ProfileTextKey[] = [
+  "display_name",
+  "username",
+  "email",
+  "github",
+  "linkedin",
+  "website",
+  "location",
+  "ctf_team",
+  "bio",
+];
+
+async function prepareAvatarBlob(file: File): Promise<Blob> {
+  if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+    throw new Error("Please select a PNG, JPEG, or WebP image.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image file."));
+      el.src = objectUrl;
+    });
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas image processing is unavailable.");
+    const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const sx = Math.max(0, ((img.naturalWidth || img.width) - side) / 2);
+    const sy = Math.max(0, ((img.naturalHeight || img.height) - side) / 2);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+    const preferType = file.type === "image/png" ? "image/png" : "image/webp";
+    let blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, preferType, 0.9),
+    );
+    if (!blob || blob.size > 480 * 1024) {
+      blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/jpeg", 0.86),
+      );
+    }
+    if (!blob) throw new Error("Could not encode avatar image.");
+    if (blob.size > 512 * 1024) {
+      throw new Error("Encoded image exceeds 512 KiB. Please choose a smaller image.");
+    }
+    return blob;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 type ProfileField = {
-  key: keyof UserProfile;
+  key: ProfileTextKey;
   label: string;
   placeholder: string;
   type?: "text" | "email";
@@ -42,9 +102,13 @@ export default function ProfileSettings({
   profileSaving,
   profileSaved,
   profileError,
+  avatarBusy = false,
+  avatarError = null,
   onUpdate,
   onSave,
   onDiscard,
+  onUploadAvatar,
+  onDeleteAvatar,
   onManageTools,
 }: {
   profileDraft: UserProfile | null;
@@ -52,11 +116,19 @@ export default function ProfileSettings({
   profileSaving: boolean;
   profileSaved: boolean;
   profileError: string | null;
+  avatarBusy?: boolean;
+  avatarError?: string | null;
   onUpdate: (patch: Partial<UserProfile>) => void;
   onSave: () => void;
   onDiscard: () => void;
+  onUploadAvatar?: (blob: Blob) => Promise<void>;
+  onDeleteAvatar?: () => Promise<void>;
   onManageTools: () => void;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [localAvatarError, setLocalAvatarError] = useState<string | null>(null);
+
   const initials = (() => {
     const source = (profileDraft?.display_name || profileDraft?.username || "").trim();
     if (!source) return "?";
@@ -66,14 +138,40 @@ export default function ProfileSettings({
   })();
 
   const filledFields = profileDraft
-    ? Object.values(profileDraft).filter((value) => value.trim()).length
+    ? PROFILE_TEXT_KEYS.filter((key) => (profileDraft[key] ?? "").trim().length > 0).length +
+      (profileDraft.has_avatar ? 1 : 0)
     : 0;
-  const completeness = profileDraft
-    ? Math.round((filledFields / Object.keys(profileDraft).length) * 100)
-    : 0;
+  const totalFields = PROFILE_TEXT_KEYS.length + 1;
+  const completeness = profileDraft ? Math.round((filledFields / totalFields) * 100) : 0;
   const emailInvalid = Boolean(
     profileDraft?.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profileDraft.email),
   );
+
+  async function handleFile(file: File | null | undefined) {
+    if (!file || !onUploadAvatar) return;
+    setLocalAvatarError(null);
+    try {
+      const blob = await prepareAvatarBlob(file);
+      await onUploadAvatar(blob);
+    } catch (error) {
+      setLocalAvatarError(error instanceof Error ? error.message : "Could not upload image.");
+    }
+  }
+
+  function onFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    void handleFile(file);
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDragging(false);
+    void handleFile(event.dataTransfer.files?.[0]);
+  }
+
+  const avatarUrl = profileDraft?.has_avatar ? profileDraft.avatar_url ?? null : null;
+  const effectiveAvatarError = localAvatarError || avatarError;
 
   const previewLinks = profileDraft
     ? [
@@ -85,18 +183,34 @@ export default function ProfileSettings({
 
   return (
     <section className={cardClass}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={onFileChange}
+        className="sr-only"
+        aria-label="Upload profile photo"
+      />
       <div className="flex flex-wrap items-start gap-3">
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-purple font-display text-sm font-bold text-on-accent">
-          {initials}
-        </span>
+        {avatarUrl ? (
+          <img
+            src={avatarUrl}
+            alt="Profile avatar"
+            className="h-11 w-11 shrink-0 rounded-xl border border-line object-cover"
+          />
+        ) : (
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-purple font-display text-sm font-bold text-on-accent">
+            {initials}
+          </span>
+        )}
         <div className="min-w-0 flex-1">
           <h3 className="font-display text-sm font-semibold text-ink">Learner profile</h3>
           <p className="mt-0.5 text-xs text-muted">
-            Stored locally. Agents read this via{" "}
+            Stored locally. Agents read text fields via{" "}
             <code className="rounded bg-app px-1 py-0.5 font-mono text-[10px] text-ink">
               fetch_user_information
             </code>{" "}
-            to tailor guidance.
+            (profile photo stays local in the UI).
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -121,18 +235,81 @@ export default function ProfileSettings({
       </div>
 
       <div className="mt-2 flex min-h-4 items-center justify-end gap-3 font-mono text-[10px]">
-        {profileError && <span className="text-danger">{profileError}</span>}
-        {!profileError && profileDirty && <span className="text-warn">Unsaved · Ctrl+S</span>}
-        {!profileError && !profileDirty && profileSaved && <span className="text-success">Saved</span>}
+        {(profileError || effectiveAvatarError) && (
+          <span className="text-danger">{profileError || effectiveAvatarError}</span>
+        )}
+        {!profileError && !effectiveAvatarError && profileDirty && (
+          <span className="text-warn">Unsaved · Ctrl+S</span>
+        )}
+        {!profileError && !effectiveAvatarError && !profileDirty && profileSaved && (
+          <span className="text-success">Saved</span>
+        )}
       </div>
 
       {profileDraft ? (
         <>
-          <div className="mt-3 rounded-xl border border-line bg-app/50 p-4">
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            className={`mt-3 rounded-xl border p-4 transition-colors ${
+              dragging ? "border-accent bg-accent-soft/30" : "border-line bg-app/50"
+            }`}
+          >
             <div className="flex items-start gap-3.5">
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-purple font-display text-lg font-bold text-on-accent">
-                {initials}
-              </span>
+              <div className="flex shrink-0 flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={avatarBusy || !onUploadAvatar}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Upload or change profile image (PNG, JPEG, WebP)"
+                  className="group relative h-16 w-16 overflow-hidden rounded-2xl border border-line focus:border-accent focus:outline-none disabled:opacity-60"
+                >
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt="Learner avatar"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-accent to-purple font-display text-xl font-bold text-on-accent">
+                      {initials}
+                    </span>
+                  )}
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/55 font-mono text-[9.5px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                    {avatarBusy ? "…" : avatarUrl ? "Change" : "Upload"}
+                  </span>
+                </button>
+                <div className="flex items-center gap-1.5 font-mono text-[9.5px]">
+                  <button
+                    type="button"
+                    disabled={avatarBusy || !onUploadAvatar}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-accent hover:underline disabled:opacity-40"
+                  >
+                    {avatarBusy ? "Saving…" : avatarUrl ? "Photo" : "Add photo"}
+                  </button>
+                  {avatarUrl && onDeleteAvatar && (
+                    <>
+                      <span className="text-faint">·</span>
+                      <button
+                        type="button"
+                        disabled={avatarBusy}
+                        onClick={() => {
+                          setLocalAvatarError(null);
+                          void onDeleteAvatar();
+                        }}
+                        className="text-faint hover:text-danger disabled:opacity-40"
+                      >
+                        Remove
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2">
                   <span className="truncate font-display text-base font-bold text-ink">
@@ -189,7 +366,7 @@ export default function ProfileSettings({
               <div className="flex items-center justify-between font-mono text-[10px] text-faint">
                 <span>Completeness</span>
                 <span>
-                  {filledFields}/{Object.keys(profileDraft).length}
+                  {filledFields}/{totalFields}
                 </span>
               </div>
               <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-hover">

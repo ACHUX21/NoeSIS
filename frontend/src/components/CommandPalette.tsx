@@ -21,6 +21,7 @@ interface CommandPaletteProps {
   onNewSession: () => void;
   onOpenSkills: () => void;
   onOpenLabs: () => void;
+  onOpenProfile: () => void;
   onOpenSettings: () => void;
   onSelectChat: (id: string) => void;
   onLaunchDrill: (drill: BuiltinDrill) => void;
@@ -36,6 +37,7 @@ export default function CommandPalette({
   onNewSession,
   onOpenSkills,
   onOpenLabs,
+  onOpenProfile,
   onOpenSettings,
   onSelectChat,
   onLaunchDrill,
@@ -78,6 +80,14 @@ export default function CommandPalette({
         detail: "Active instances & history",
         icon: "terminal",
         action: onOpenLabs,
+      },
+      {
+        id: "act-profile",
+        group: "Actions",
+        label: "Open Profile",
+        detail: "Profile photo, handle, CTF team & bio",
+        icon: "user",
+        action: onOpenProfile,
       },
       {
         id: "act-settings",

@@ -10,6 +10,7 @@ import {
   fetchDrills,
   fetchLabLibrary,
   fetchModels,
+  fetchProfile,
   fetchSession,
   fetchSessions,
   fetchSettings,
@@ -42,7 +43,9 @@ import type {
   ModelsResponse,
   SettingsResponse,
   Theme,
+  UserProfile,
 } from "./types";
+import type { SettingsTab } from "./components/settings/shared";
 
 const LabWorkspace = lazy(() => import("./components/LabWorkspace"));
 const SkillWorkspace = lazy(() => import("./components/SkillWorkspace"));
@@ -56,6 +59,13 @@ export default function App() {
     () => initialRoute.sessionId ?? loadChats()[0]?.id ?? null,
   );
   const [view, setView] = useState<"chat" | "settings" | "labs" | "skills">(initialRoute.view);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(() => {
+    const t = initialRoute.settingsTab;
+    return t === "provider" || t === "agents" || t === "profile" || t === "appearance" || t === "about"
+      ? t
+      : "provider";
+  });
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
   const [showArchived, setShowArchived] = useState(false);
@@ -134,6 +144,9 @@ export default function App() {
     void fetchDrills()
       .then((res) => setDrills(res.drills))
       .catch(() => {});
+    void fetchProfile()
+      .then(setProfile)
+      .catch(() => {});
   }, [refreshSettings, refreshActiveLabs]);
 
   // Visibility-aware polling for active labs so badges stay fresh across views.
@@ -150,11 +163,12 @@ export default function App() {
     const targetHash = formatRoute({
       view,
       sessionId: view === "chat" ? activeId : null,
+      settingsTab: view === "settings" ? settingsTab : null,
     });
     if (window.location.hash !== targetHash) {
       window.history.replaceState(null, "", targetHash);
     }
-  }, [sessionsLoaded, view, activeId]);
+  }, [sessionsLoaded, view, activeId, settingsTab]);
 
   useEffect(() => {
     function onHashChange() {
@@ -162,6 +176,11 @@ export default function App() {
       setView(next.view);
       if (next.view === "chat") {
         setActiveId(next.sessionId ?? null);
+      } else if (next.view === "settings" && next.settingsTab) {
+        const t = next.settingsTab;
+        if (t === "provider" || t === "agents" || t === "profile" || t === "appearance" || t === "about") {
+          setSettingsTab(t);
+        }
       }
     }
     window.addEventListener("hashchange", onHashChange);
@@ -673,9 +692,11 @@ export default function App() {
           chats={chats}
           activeId={activeId}
           activeView={view}
+          activeSettingsTab={settingsTab}
           activeLabCount={activeLabs.length}
           liveSessionIds={liveSessionIds}
           configured={configured}
+          profile={profile}
           theme={theme}
           onSelect={selectChat}
           onNewChat={newChat}
@@ -686,6 +707,12 @@ export default function App() {
           onToggleArchived={() => setShowArchived((value) => !value)}
           onOpenCommandPalette={() => setPaletteOpen(true)}
           onOpenSettings={() => {
+            setSettingsTab("provider");
+            setView("settings");
+            setSidebarOpen(false);
+          }}
+          onOpenProfile={() => {
+            setSettingsTab("profile");
             setView("settings");
             setSidebarOpen(false);
           }}
@@ -719,6 +746,9 @@ export default function App() {
         )}
         {view === "settings" ? (
           <SettingsView
+            initialTab={settingsTab}
+            onTabChange={setSettingsTab}
+            onProfileUpdated={setProfile}
             onClose={() => setView("chat")}
             onSaved={handleSaved}
             theme={theme}
@@ -800,7 +830,14 @@ export default function App() {
         onNewSession={newChat}
         onOpenSkills={openSkills}
         onOpenLabs={() => setView("labs")}
-        onOpenSettings={() => setView("settings")}
+        onOpenProfile={() => {
+          setSettingsTab("profile");
+          setView("settings");
+        }}
+        onOpenSettings={() => {
+          setSettingsTab("provider");
+          setView("settings");
+        }}
         onSelectChat={selectChat}
         onLaunchDrill={(drill) => {
           void launchInstantDrill(drill);

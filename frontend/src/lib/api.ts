@@ -99,6 +99,20 @@ export function saveProfile(profile: UserProfile): Promise<UserProfile> {
   }).then(asJson<UserProfile>);
 }
 
+export function uploadProfileAvatar(blob: Blob): Promise<UserProfile> {
+  return fetch("/api/profile/avatar", {
+    method: "PUT",
+    headers: { "Content-Type": blob.type || "image/png" },
+    body: blob,
+  }).then(asJson<UserProfile>);
+}
+
+export function deleteProfileAvatar(): Promise<UserProfile> {
+  return fetch("/api/profile/avatar", {
+    method: "DELETE",
+  }).then(asJson<UserProfile>);
+}
+
 export function createSession(goal: string): Promise<LearningSession> {
   return fetch("/api/sessions", {
     method: "POST",

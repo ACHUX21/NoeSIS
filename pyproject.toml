@@ -3,6 +3,7 @@ name = "noesis"
 version = "0.1.0"
 description = "NoeSIS — a CTF learning companion that guides, not solves."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = [
     "pydantic-ai-slim[openai]>=2.78.0",

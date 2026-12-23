@@ -7,6 +7,7 @@ import {
   type SkillFilter,
 } from "../lib/skill-workspace";
 import type { SkillEvidence, SkillOverview } from "../types";
+import SkillGraph from "./SkillGraph";
 import { Icon } from "./icons";
 
 const outlineBtn =
@@ -61,6 +62,7 @@ export default function SkillWorkspace({
 }) {
   const [data, setData] = useState<SkillOverview | null>(null);
   const [filter, setFilter] = useState<SkillFilter>("all");
+  const [viewMode, setViewMode] = useState<"graph" | "radar" | "cards">("graph");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [policyOpen, setPolicyOpen] = useState(false);
@@ -114,6 +116,7 @@ export default function SkillWorkspace({
     () => (data ? filterSkillEvidence(data.skills, filter, query) : []),
     [data, filter, query],
   );
+  const visibleIds = useMemo(() => new Set(visible.map((skill) => skill.id)), [visible]);
 
   const groups = useMemo(() => {
     const foundations = visible.filter((s) => FOUNDATION_IDS.has(s.id));
@@ -292,30 +295,61 @@ export default function SkillWorkspace({
             </>
           )}
 
-          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-            <div
-              role="tablist"
-              aria-label="Skill evidence filters"
-              className="inline-flex items-center gap-1 rounded-xl border border-line bg-card p-1"
-            >
-              {(["all", "needs_evidence", "practiced", "reviewed"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === value}
-                  onClick={() => setFilter(value)}
-                  className={`rounded-lg px-3 py-1.5 font-mono text-[11px] transition-colors ${
-                    filter === value
-                      ? "bg-accent-soft font-medium text-accent"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  {value === "needs_evidence"
-                    ? "No record"
-                    : value[0].toUpperCase() + value.slice(1)}
-                </button>
-              ))}
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="tablist"
+                aria-label="Skill view mode"
+                className="inline-flex items-center gap-1 rounded-xl border border-line bg-card p-1"
+              >
+                {(
+                  [
+                    { id: "graph" as const, label: "Skill Graph" },
+                    { id: "radar" as const, label: "Scaled Radar" },
+                    { id: "cards" as const, label: "Cards" },
+                  ]
+                ).map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={viewMode === mode.id}
+                    onClick={() => setViewMode(mode.id)}
+                    className={`rounded-lg px-2.5 py-1.5 font-mono text-[11px] transition-colors ${
+                      viewMode === mode.id
+                        ? "bg-accent font-semibold text-on-accent"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div
+                role="tablist"
+                aria-label="Skill evidence filters"
+                className="inline-flex items-center gap-1 rounded-xl border border-line bg-card p-1"
+              >
+                {(["all", "needs_evidence", "practiced", "reviewed"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === value}
+                    onClick={() => setFilter(value)}
+                    className={`rounded-lg px-2.5 py-1.5 font-mono text-[11px] transition-colors ${
+                      filter === value
+                        ? "bg-accent-soft font-medium text-accent"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    {value === "needs_evidence"
+                      ? "No record"
+                      : value[0].toUpperCase() + value.slice(1)}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="relative flex-1">
@@ -380,35 +414,45 @@ export default function SkillWorkspace({
               </div>
             ) : (
               <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
-                <div className="space-y-5">
-                  {groups.map((group) => (
-                    <section key={group.label} className="space-y-2.5">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <h3 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-ink uppercase">
-                          {group.label}
-                        </h3>
-                        <span className="text-[11px] text-faint">{group.hint}</span>
-                      </div>
-                      <div
-                        className={`grid gap-3 ${
-                          group.items.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
-                        }`}
-                      >
-                        {group.items.map((skill) => {
-                          const isSelected = selected?.id === skill.id;
-                          return (
-                            <SkillNodeCard
-                              key={skill.id}
-                              skill={skill}
-                              selected={isSelected}
-                              onSelect={() => setSelectedId(skill.id)}
-                            />
-                          );
-                        })}
-                      </div>
-                    </section>
-                  ))}
-                </div>
+                {viewMode === "cards" ? (
+                  <div className="space-y-5">
+                    {groups.map((group) => (
+                      <section key={group.label} className="space-y-2.5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h3 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-ink uppercase">
+                            {group.label}
+                          </h3>
+                          <span className="text-[11px] text-faint">{group.hint}</span>
+                        </div>
+                        <div
+                          className={`grid gap-3 ${
+                            group.items.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                          }`}
+                        >
+                          {group.items.map((skill) => {
+                            const isSelected = selected?.id === skill.id;
+                            return (
+                              <SkillNodeCard
+                                key={skill.id}
+                                skill={skill}
+                                selected={isSelected}
+                                onSelect={() => setSelectedId(skill.id)}
+                              />
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
+                ) : (
+                  <SkillGraph
+                    skills={data.skills}
+                    visibleIds={visibleIds}
+                    selectedId={selected?.id ?? null}
+                    mode={viewMode === "radar" ? "radar" : "dag"}
+                    onSelect={(id) => setSelectedId(id)}
+                  />
+                )}
 
                 {selected && (
                   <div className="lg:sticky lg:top-6">

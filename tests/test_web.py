@@ -341,6 +341,42 @@ def test_profile_defaults_are_empty(client):
     payload = client.get("/api/profile").json()
     assert payload["display_name"] == ""
     assert payload["github"] == ""
+    assert payload["has_avatar"] is False
+    assert payload["avatar_url"] is None
+
+
+def test_profile_avatar_upload_fetch_and_delete(client):
+    assert client.get("/api/profile/avatar").status_code == 404
+
+    # Rejects SVG (prevents stored XSS)
+    bad = client.put(
+        "/api/profile/avatar",
+        content=b"<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+        headers={"Content-Type": "image/svg+xml"},
+    )
+    assert bad.status_code == 422
+
+    # Accepts valid PNG and serves it safely with nosniff
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+    up = client.put(
+        "/api/profile/avatar",
+        content=png_bytes,
+        headers={"Content-Type": "image/png"},
+    )
+    assert up.status_code == 200
+    assert up.json()["has_avatar"] is True
+    assert up.json()["avatar_url"].startswith("/api/profile/avatar?v=")
+
+    fetched = client.get("/api/profile/avatar")
+    assert fetched.status_code == 200
+    assert fetched.content == png_bytes
+    assert fetched.headers["content-type"] == "image/png"
+    assert fetched.headers["x-content-type-options"] == "nosniff"
+
+    removed = client.delete("/api/profile/avatar")
+    assert removed.status_code == 200
+    assert removed.json()["has_avatar"] is False
+    assert client.get("/api/profile/avatar").status_code == 404
 
 
 def test_chat_streams_deltas_and_usage_but_keeps_history_server_side(client, monkeypatch):

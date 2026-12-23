@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Chat, Theme } from "../types";
+import type { Chat, Theme, UserProfile } from "../types";
 import { relativeTime } from "../lib/format";
 import { THEME_GROUPS, themeOption } from "../lib/themes";
 import { Icon } from "./icons";
@@ -8,9 +8,11 @@ interface SidebarProps {
   chats: Chat[];
   activeId: string | null;
   activeView: "chat" | "settings" | "labs" | "skills";
+  activeSettingsTab?: string;
   activeLabCount: number;
   liveSessionIds: Set<string>;
   configured: boolean;
+  profile: UserProfile | null;
   theme: Theme;
   onSelect: (id: string) => void;
   onNewChat: () => void;
@@ -19,6 +21,7 @@ interface SidebarProps {
   onToggleArchived: () => void;
   onOpenCommandPalette: () => void;
   onOpenSettings: () => void;
+  onOpenProfile: () => void;
   onOpenLabs: () => void;
   onOpenSkills: () => void;
   onTheme: (theme: Theme) => void;
@@ -33,9 +36,11 @@ export default function Sidebar({
   chats,
   activeId,
   activeView,
+  activeSettingsTab,
   activeLabCount,
   liveSessionIds,
   configured,
+  profile,
   theme,
   onSelect,
   onNewChat,
@@ -44,6 +49,7 @@ export default function Sidebar({
   onToggleArchived,
   onOpenCommandPalette,
   onOpenSettings,
+  onOpenProfile,
   onOpenLabs,
   onOpenSkills,
   onTheme,
@@ -166,7 +172,7 @@ export default function Sidebar({
             type="button"
             onClick={onOpenSettings}
             className={`${navItem} ${
-              activeView === "settings"
+              activeView === "settings" && activeSettingsTab !== "profile"
                 ? "bg-hover text-ink"
                 : "text-muted hover:bg-hover/60 hover:text-ink"
             }`}
@@ -319,17 +325,63 @@ export default function Sidebar({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
-        <ThemePicker theme={theme} onTheme={onTheme} />
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-[10px] text-faint transition-colors hover:bg-hover hover:text-ink"
-          title={configured ? "LLM provider configured" : "Configure LLM provider"}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${configured ? "bg-success" : "bg-warn"}`} />
-          {configured ? "Ready" : "Setup LLM"}
-        </button>
+      <div className="border-t border-line px-3 pt-2.5 pb-2 space-y-1.5">
+        {(() => {
+          const name = (profile?.display_name || profile?.username || "").trim();
+          const initials = name
+            ? name.split(/\s+/).length === 1
+              ? name.slice(0, 2).toUpperCase()
+              : (name.split(/\s+/)[0][0] + name.split(/\s+/)[1][0]).toUpperCase()
+            : null;
+          const profileActive = activeView === "settings" && activeSettingsTab === "profile";
+          return (
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className={`flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                profileActive
+                  ? "border-accent/40 bg-hover text-ink"
+                  : "border-transparent bg-app/50 text-muted hover:border-line hover:bg-hover/70 hover:text-ink"
+              }`}
+              title="Open learner profile"
+            >
+              {profile?.has_avatar && profile.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt="Profile avatar"
+                  className="h-7 w-7 shrink-0 rounded-full border border-line object-cover"
+                />
+              ) : (
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent to-purple font-display text-[11px] font-bold text-on-accent">
+                  {initials ?? <Icon name="user" className="h-3.5 w-3.5" />}
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-ink">
+                  {profile?.display_name || (profile?.username ? `@${profile.username}` : "Profile")}
+                </p>
+                <p className="truncate font-mono text-[10px] text-faint">
+                  {profile?.username && profile?.display_name
+                    ? `@${profile.username}`
+                    : profile?.ctf_team || "Edit photo & bio"}
+                </p>
+              </div>
+              <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0 text-faint" />
+            </button>
+          );
+        })()}
+        <div className="flex items-center justify-between gap-2">
+          <ThemePicker theme={theme} onTheme={onTheme} />
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-[10px] text-faint transition-colors hover:bg-hover hover:text-ink"
+            title={configured ? "LLM provider configured" : "Configure LLM provider"}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${configured ? "bg-success" : "bg-warn"}`} />
+            {configured ? "Ready" : "Setup LLM"}
+          </button>
+        </div>
       </div>
     </aside>
   );

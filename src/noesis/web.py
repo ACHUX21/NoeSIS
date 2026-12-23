@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -354,11 +354,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/profile")
     async def get_profile() -> dict[str, Any]:
-        return profile_store.load().model_dump()
+        return profile_store.public_payload()
 
     @app.put("/api/profile")
     async def update_profile(profile: UserProfile) -> dict[str, Any]:
-        return profile_store.save(profile).model_dump()
+        saved = profile_store.save(profile)
+        return profile_store.public_payload(saved)
+
+    @app.get("/api/profile/avatar")
+    async def get_profile_avatar() -> Response:
+        loaded = profile_store.load_avatar()
+        if loaded is None:
+            raise HTTPException(status_code=404, detail="No profile avatar uploaded.")
+        data, media_type = loaded
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @app.put("/api/profile/avatar")
+    async def upload_profile_avatar(request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        try:
+            return profile_store.save_avatar(raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    @app.delete("/api/profile/avatar")
+    async def delete_profile_avatar() -> dict[str, Any]:
+        return profile_store.delete_avatar()
 
     # -- usage limits ------------------------------------------------------
 

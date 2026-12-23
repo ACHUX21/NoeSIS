@@ -22,7 +22,7 @@ const { searchCtfArchive, selectArchiveCtf, submitLiveFlag, downloadLiveSource, 
 const { filterSkillEvidence } = await import(
   pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/skill-workspace.js"))
 );
-const { archiveSession, launchBuiltinDrill, probeLiveLab, previewLiveSource } = await import(
+const { archiveSession, launchBuiltinDrill, probeLiveLab, previewLiveSource, uploadProfileAvatar, deleteProfileAvatar } = await import(
   pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/api.js"))
 );
 const { parseRoute, formatRoute } = await import(
@@ -407,6 +407,8 @@ test("hash router parses and formats views without losing deep-link ids", () => 
   assert.deepEqual(parseRoute("#/skills/web.http"), { view: "skills", skillId: "web.http" });
   assert.deepEqual(parseRoute("#/labs"), { view: "labs" });
   assert.deepEqual(parseRoute("#/settings/agents"), { view: "settings", settingsTab: "agents" });
+  assert.deepEqual(parseRoute("#/settings/profile"), { view: "settings", settingsTab: "profile" });
+  assert.equal(formatRoute({ view: "settings", settingsTab: "profile" }), "#/settings/profile");
   assert.equal(formatRoute({ view: "chat", sessionId: "session_123" }), "#/chat/session_123");
   assert.equal(formatRoute({ view: "skills", skillId: "web.client.xss" }), "#/skills/web.client.xss");
   assert.equal(formatRoute({ view: "labs" }), "#/labs");
@@ -523,4 +525,27 @@ test("restoreSession attaches persisted task_challenges onto assistant messages"
   assert.equal(restored.messages[0].challenges, undefined);
   assert.equal(restored.messages[1].challenges.length, 1);
   assert.equal(restored.messages[1].challenges[0].title, "JWTF");
+});
+
+test("profile avatar upload and delete use dedicated binary image endpoints", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, opts) => {
+    calls.push({ url, method: opts?.method, headers: opts?.headers, body: opts?.body });
+    return new Response(JSON.stringify({ name: "Learner", has_avatar: opts?.method === "PUT", avatar_url: opts?.method === "PUT" ? "/api/profile/avatar?v=1" : null }));
+  };
+  try {
+    const blob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+    const uploaded = await uploadProfileAvatar(blob);
+    assert.equal(calls[0].url, "/api/profile/avatar");
+    assert.equal(calls[0].method, "PUT");
+    assert.equal(calls[0].headers["Content-Type"], "image/png");
+    assert.equal(calls[0].body, blob);
+    assert.equal(uploaded.has_avatar, true);
+
+    const removed = await deleteProfileAvatar();
+    assert.equal(calls[1].url, "/api/profile/avatar");
+    assert.equal(calls[1].method, "DELETE");
+    assert.equal(removed.has_avatar, false);
+  } finally { global.fetch = originalFetch; }
 });

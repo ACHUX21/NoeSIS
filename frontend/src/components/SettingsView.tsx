@@ -10,12 +10,14 @@ import type {
   UserProfile,
 } from "../types";
 import {
+  deleteProfileAvatar,
   fetchModels,
   fetchProfile,
   fetchSettings,
   saveProfile,
   saveSettings,
   testProvider,
+  uploadProfileAvatar,
 } from "../lib/api";
 import { errorMessage, isLocalBaseUrl } from "../lib/format";
 import { Icon, type IconName } from "./icons";
@@ -35,6 +37,9 @@ const tabs: { id: SettingsTab; label: string; icon: IconName }[] = [
 ];
 
 interface SettingsViewProps {
+  initialTab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
+  onProfileUpdated?: (profile: UserProfile) => void;
   onClose: () => void;
   onSaved: (response: SettingsResponse) => void;
   theme: Theme;
@@ -44,6 +49,9 @@ interface SettingsViewProps {
 }
 
 export default function SettingsView({
+  initialTab = "provider",
+  onTabChange,
+  onProfileUpdated,
   onClose,
   onSaved,
   theme,
@@ -51,7 +59,18 @@ export default function SettingsView({
   sidebarCollapsed,
   onToggleSidebar,
 }: SettingsViewProps) {
-  const [tab, setTab] = useState<SettingsTab>("provider");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  function selectTab(next: SettingsTab) {
+    setTab(next);
+    onTabChange?.(next);
+  }
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [config, setConfig] = useState<AppSettings | null>(null);
@@ -219,10 +238,57 @@ export default function SettingsView({
       setSavedProfile(result);
       setProfileDirty(false);
       setProfileSaved(true);
+      onProfileUpdated?.(result);
     } catch (error) {
       setProfileError(errorMessage(error));
     } finally {
       setProfileSaving(false);
+    }
+  }
+
+  async function handleUploadAvatar(blob: Blob) {
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const updated = await uploadProfileAvatar(blob);
+      setProfileDraft((current) =>
+        current
+          ? { ...current, has_avatar: updated.has_avatar, avatar_url: updated.avatar_url }
+          : updated,
+      );
+      setSavedProfile((current) =>
+        current
+          ? { ...current, has_avatar: updated.has_avatar, avatar_url: updated.avatar_url }
+          : updated,
+      );
+      onProfileUpdated?.(updated);
+    } catch (error) {
+      setAvatarError(errorMessage(error));
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleDeleteAvatar() {
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const updated = await deleteProfileAvatar();
+      setProfileDraft((current) =>
+        current
+          ? { ...current, has_avatar: false, avatar_url: null }
+          : updated,
+      );
+      setSavedProfile((current) =>
+        current
+          ? { ...current, has_avatar: false, avatar_url: null }
+          : updated,
+      );
+      onProfileUpdated?.(updated);
+    } catch (error) {
+      setAvatarError(errorMessage(error));
+    } finally {
+      setAvatarBusy(false);
     }
   }
 
@@ -393,7 +459,7 @@ export default function SettingsView({
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
                   tab === item.id
                     ? "bg-hover text-ink"
@@ -469,12 +535,16 @@ export default function SettingsView({
                   profileSaving={profileSaving}
                   profileSaved={profileSaved}
                   profileError={profileError}
+                  avatarBusy={avatarBusy}
+                  avatarError={avatarError}
                   onUpdate={updateProfile}
                   onSave={() => {
                     void saveProfileForm();
                   }}
                   onDiscard={discardProfile}
-                  onManageTools={() => setTab("agents")}
+                  onUploadAvatar={handleUploadAvatar}
+                  onDeleteAvatar={handleDeleteAvatar}
+                  onManageTools={() => selectTab("agents")}
                 />
               ) : tab === "appearance" ? (
                 <AppearanceSettings theme={theme} onTheme={onTheme} />
