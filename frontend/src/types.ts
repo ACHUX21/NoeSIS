@@ -541,6 +541,27 @@ export interface LearningRecords {
   ontology_version: string;
 }
 
+export interface SessionAuditEvent {
+  sequence: number;
+  event_id: string;
+  schema_version?: number;
+  event_type: string;
+  actor: string;
+  learner_id?: string;
+  session_id: string;
+  task_id: string | null;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ArtifactIntegrityReport {
+  checked: number;
+  invalid_artifact_refs: string[];
+  unreferenced_files: number;
+  deleted: number;
+  proficiency_changed: boolean;
+}
+
 export interface SessionDetail extends LearningSession {
   messages: {
     id: string;

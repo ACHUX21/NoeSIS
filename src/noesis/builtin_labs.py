@@ -302,6 +302,108 @@ def handle_fetch(raw_url):
 ''',
         },
     ),
+    "role-escalation-boundary": BuiltinDrill(
+        id="role-escalation-boundary",
+        title="Proxy Role Header Trust Boundary",
+        skill_id="web.authorization",
+        difficulty="intermediate",
+        estimated_minutes=8,
+        summary=(
+            "Inspect an API service that enforces function-level admin checks using an "
+            "untrusted client-supplied role header instead of server-side session state."
+        ),
+        learning_objectives=(
+            "Distinguish client-controlled headers from trusted gateway identity assertions.",
+            "Test function-level authorization boundaries across unprivileged and admin routes.",
+            "Explain how to bind role checks to authenticated server-side session context.",
+        ),
+        default_probe_path="/api/profile",
+        source_required=False,
+        source_requirement_note=(
+            "Solvable black-box via /api/profile and OPTIONS /api/admin/export; "
+            "rbac.py is optional reference."
+        ),
+        source_files={
+            "rbac.py": '''"""Function-Level Authorization Lab (redacted source)."""
+
+def handle_profile():
+    return 200, {
+        "user": "alex",
+        "role": "analyst",
+        "allowed_actions": ["view_reports"],
+        "admin_endpoint": "/api/admin/export",
+        "note": "Gateway forwards trusted role headers to backend services.",
+    }
+
+def handle_admin_export(method, headers):
+    if method == "OPTIONS":
+        return 200, {
+            "Allow": "GET, POST, OPTIONS",
+            "X-Expected-Role-Header": "X-Gateway-Role",
+        }, {"methods": ["GET", "POST", "OPTIONS"]}
+    # VULNERABLE: trusts a client-supplied header instead of server session role.
+    role = headers.get("x-gateway-role", "").strip().lower()
+    if role == "admin":
+        return 200, {}, {"status": "exported", "flag": "__NOESIS_FLAG__"}
+    return 403, {}, {"error": "Admin role required", "checked_header": "X-Gateway-Role"}
+''',
+        },
+    ),
+    "source-sink-taint-audit": BuiltinDrill(
+        id="source-sink-taint-audit",
+        title="White-Box Route Audit & Hidden Gate",
+        skill_id="web.source_review",
+        difficulty="advanced",
+        estimated_minutes=10,
+        summary=(
+            "Audit two Python modules to trace user input through a single-pass path "
+            "sanitizer and combine the bypass with an internal audit-nonce header."
+        ),
+        learning_objectives=(
+            "Trace an untrusted query parameter from route entry to sanitizer to lookup.",
+            "Identify non-recursive string-stripping bypasses during static code review.",
+            "Confirm a source-review hypothesis safely against the running loopback endpoint.",
+        ),
+        default_probe_path="/api/docs?file=readme.txt",
+        source_required=True,
+        source_requirement_note=(
+            "White-box drill: inspect routes.py and sanitizer.py in Source Explorer "
+            "to trace the single-pass sanitizer bypass and nonce gate."
+        ),
+        source_files={
+            "routes.py": '''"""White-Box Document Service Routes (redacted source)."""
+from sanitizer import normalize_doc_path
+
+VIRTUAL_DOCS = {
+    "public/readme.txt": "Public release notes. Internal audit files live under ../internal/.",
+    "../internal/audit_flag.txt": "__NOESIS_FLAG__",
+}
+
+def handle_audit_token(state):
+    return 200, {"scope": "review", "audit_nonce": state["nonce"]}
+
+def handle_docs(raw_file, headers, state):
+    cleaned = normalize_doc_path(raw_file)
+    if cleaned in ("readme.txt", "public/readme.txt"):
+        return 200, {"file": "public/readme.txt", "content": VIRTUAL_DOCS["public/readme.txt"]}
+    if cleaned == "../internal/audit_flag.txt":
+        if headers.get("x-audit-nonce") != state["nonce"]:
+            return 403, {"error": "Valid X-Audit-Nonce required (see /api/audit-token)."}
+        return 200, {"file": cleaned, "flag": VIRTUAL_DOCS[cleaned]}
+    return 404, {"error": "Virtual document not found", "resolved": cleaned}
+''',
+            "sanitizer.py": '''"""Document Path Sanitizer (redacted source)."""
+
+def normalize_doc_path(raw_file: str) -> str:
+    # VULNERABLE: single-pass replacement allows nested sequences like "....//".
+    return raw_file.replace("../", "")
+
+# Remediation:
+# Validate requested document IDs against a strict allowlist mapping, or
+# resolve canonical paths with Path.resolve().is_relative_to(BASE_DIR).
+''',
+        },
+    ),
 }
 
 
@@ -396,6 +498,8 @@ def _init_drill_state(drill_id: str, flag: str) -> dict[str, Any]:
         db.commit()
         db.execute("PRAGMA query_only=ON")
         return {"flag": flag, "db": db}
+    if drill_id == "source-sink-taint-audit":
+        return {"flag": flag, "nonce": "audit-" + secrets.token_hex(6)}
     return {"flag": flag}
 
 
@@ -643,6 +747,113 @@ def _dispatch(
             return json_resp(
                 404,
                 {"error": "No simulated route matched.", "parsed_host": host, "parsed_path": target_path},
+            )
+
+    elif drill_id == "role-escalation-boundary":
+        if path == "/":
+            return html_resp(
+                200,
+                _page_shell(
+                    "Proxy Role Header Trust Boundary",
+                    "Function-level authorization check backed by a client-controlled header.",
+                    "<p>Endpoints: <code>GET /api/profile</code> and <code>OPTIONS /api/admin/export</code>.</p>"
+                    "<p>Determine how the service checks admin access and test whether the trust boundary is enforced server-side.</p>",
+                ),
+            )
+        if path == "/api/profile":
+            return json_resp(
+                200,
+                {
+                    "user": "alex",
+                    "role": "analyst",
+                    "allowed_actions": ["view_reports"],
+                    "admin_endpoint": "/api/admin/export",
+                    "note": "Gateway forwards trusted role headers to backend services.",
+                },
+            )
+        if path == "/api/admin/export":
+            if method == "OPTIONS":
+                return json_resp(
+                    200,
+                    {"methods": ["GET", "POST", "OPTIONS"]},
+                    {
+                        "Allow": "GET, POST, OPTIONS",
+                        "X-Expected-Role-Header": "X-Gateway-Role",
+                    },
+                )
+            if method in {"GET", "POST"}:
+                supplied = headers.get("x-gateway-role", "").strip()
+                if supplied.lower() == "admin":
+                    return json_resp(
+                        200,
+                        {
+                            "status": "exported",
+                            "role_source": "untrusted_client_header",
+                            "flag": state["flag"],
+                            "remediation": "Resolve roles from server-side session state, never client-supplied proxy headers.",
+                        },
+                    )
+                return json_resp(
+                    403,
+                    {
+                        "error": "Admin role required",
+                        "checked_header": "X-Gateway-Role",
+                        "current_role": supplied or "analyst",
+                    },
+                )
+            return json_resp(405, {"error": "Method not allowed"}, {"Allow": "GET, POST, OPTIONS"})
+
+    elif drill_id == "source-sink-taint-audit":
+        if path == "/":
+            return html_resp(
+                200,
+                _page_shell(
+                    "White-Box Route Audit & Hidden Gate",
+                    "Inspect routes.py and sanitizer.py in Source Explorer before probing.",
+                    "<p>Endpoints: <code>GET /api/docs?file=readme.txt</code> and <code>GET /api/audit-token</code>.</p>"
+                    "<p>Trace the input through the path sanitizer to discover how an internal virtual document can be reached with the audit nonce.</p>",
+                ),
+            )
+        if path == "/api/audit-token":
+            return json_resp(
+                200,
+                {
+                    "scope": "review",
+                    "audit_nonce": state["nonce"],
+                    "usage": "Pass as X-Audit-Nonce header on /api/docs.",
+                },
+            )
+        if path == "/api/docs":
+            raw_file = qs.get("file", ["readme.txt"])[0]
+            cleaned = raw_file.replace("../", "")
+            if cleaned in {"readme.txt", "public/readme.txt"}:
+                return json_resp(
+                    200,
+                    {
+                        "file": "public/readme.txt",
+                        "content": "Public release notes. Internal audit files live under ../internal/.",
+                    },
+                )
+            if cleaned == "../internal/audit_flag.txt":
+                if headers.get("x-audit-nonce") != state["nonce"]:
+                    return json_resp(
+                        403,
+                        {
+                            "error": "Valid X-Audit-Nonce required for internal audit documents (see /api/audit-token).",
+                        },
+                    )
+                return json_resp(
+                    200,
+                    {
+                        "file": cleaned,
+                        "sanitized_from": raw_file,
+                        "flag": state["flag"],
+                        "remediation": "Canonicalize against a fixed allowlist or resolved base directory instead of single-pass string stripping.",
+                    },
+                )
+            return json_resp(
+                404,
+                {"error": "Virtual document not found", "resolved": cleaned},
             )
 
     return json_resp(404, {"error": f"Route not found: {method} {path}"})

@@ -6,7 +6,7 @@ export type Tone = "neutral" | "accent" | "success" | "warn" | "danger";
 
 export const inputClass =
   "w-full rounded-lg border border-line bg-app px-3 py-2 text-xs text-ink outline-none transition-colors placeholder:text-faint focus:border-accent";
-export const cardClass = "rounded-2xl border border-line bg-card p-5";
+export const cardClass = "ops-card rounded-2xl border border-line bg-card p-5";
 export const labelClass = "mb-1.5 block font-mono text-[10px] font-medium tracking-wider text-muted uppercase";
 export const outlineButton =
   "inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-app/60 px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40";

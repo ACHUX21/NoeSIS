@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BuiltinDrill, Chat, Theme } from "../types";
-import { THEME_OPTIONS } from "../lib/themes";
+import { THEME_OPTIONS, type ThemePreview } from "../lib/themes";
 import { Icon, type IconName } from "./icons";
 
 interface PaletteItem {
@@ -9,6 +9,8 @@ interface PaletteItem {
   label: string;
   detail: string;
   icon: IconName;
+  shortcut?: string;
+  swatch?: ThemePreview;
   action: () => void;
 }
 
@@ -23,6 +25,9 @@ interface CommandPaletteProps {
   onOpenLabs: () => void;
   onOpenProfile: () => void;
   onOpenSettings: () => void;
+  onOpenShortcuts: () => void;
+  onToggleSidebar: () => void;
+  onToggleZenMode: () => void;
   onSelectChat: (id: string) => void;
   onLaunchDrill: (drill: BuiltinDrill) => void;
   onTheme: (theme: Theme) => void;
@@ -39,6 +44,9 @@ export default function CommandPalette({
   onOpenLabs,
   onOpenProfile,
   onOpenSettings,
+  onOpenShortcuts,
+  onToggleSidebar,
+  onToggleZenMode,
   onSelectChat,
   onLaunchDrill,
   onTheme,
@@ -46,6 +54,7 @@ export default function CommandPalette({
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -63,6 +72,7 @@ export default function CommandPalette({
         label: "New guided session",
         detail: "Open Mission Control",
         icon: "plus",
+        shortcut: "Alt+N",
         action: onNewSession,
       },
       {
@@ -97,6 +107,33 @@ export default function CommandPalette({
         icon: "sliders",
         action: onOpenSettings,
       },
+      {
+        id: "act-sidebar",
+        group: "Actions",
+        label: "Toggle sidebar rail",
+        detail: "Switch between full sidebar and icon rail",
+        icon: "panel-left",
+        shortcut: "⌘B",
+        action: onToggleSidebar,
+      },
+      {
+        id: "act-zen",
+        group: "Actions",
+        label: "Toggle Zen Focus Mode",
+        detail: "Hide navigation chrome for distraction-free practice",
+        icon: "focus",
+        shortcut: "⌘⇧F",
+        action: onToggleZenMode,
+      },
+      {
+        id: "act-shortcuts",
+        group: "Actions",
+        label: "Keyboard shortcuts",
+        detail: "View all navigation & repeater hotkeys",
+        icon: "keyboard",
+        shortcut: "?",
+        action: onOpenShortcuts,
+      },
     ];
 
     const drillItems: PaletteItem[] = drills.map((drill) => ({
@@ -119,10 +156,11 @@ export default function CommandPalette({
 
     const themeItems: PaletteItem[] = THEME_OPTIONS.map((opt) => ({
       id: `theme-${opt.value}`,
-      group: "Themes",
-      label: `Theme: ${opt.fullLabel}`,
-      detail: opt.value === theme ? "Current palette" : opt.label,
+      group: "Color Palettes",
+      label: opt.fullLabel,
+      detail: opt.value === theme ? "Active palette" : opt.label,
       icon: "palette",
+      swatch: opt.preview,
       action: () => onTheme(opt.value),
     }));
 
@@ -133,16 +171,20 @@ export default function CommandPalette({
     onLaunchDrill,
     onNewSession,
     onOpenLabs,
+    onOpenProfile,
     onOpenSettings,
+    onOpenShortcuts,
     onOpenSkills,
     onSelectChat,
     onTheme,
+    onToggleSidebar,
+    onToggleZenMode,
     theme,
   ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return allItems.slice(0, 18);
+    if (!q) return allItems.slice(0, 22);
     return allItems.filter(
       (item) =>
         item.label.toLowerCase().includes(q) ||
@@ -151,9 +193,23 @@ export default function CommandPalette({
     );
   }, [allItems, query]);
 
+  const grouped = useMemo(() => {
+    const groups: { name: string; entries: { item: PaletteItem; flatIndex: number }[] }[] = [];
+    filtered.forEach((item, flatIndex) => {
+      const existing = groups.find((g) => g.name === item.group);
+      if (existing) existing.entries.push({ item, flatIndex });
+      else groups.push({ name: item.group, entries: [{ item, flatIndex }] });
+    });
+    return groups;
+  }, [filtered]);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    itemRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
 
   if (!open) return null;
 
@@ -165,14 +221,14 @@ export default function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/55 px-4 pt-[12vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-black/55 px-4 pt-[11vh] backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-line-strong bg-sidebar shadow-2xl"
+        className="ops-card animate-scale-in w-full max-w-xl overflow-hidden rounded-2xl border border-line-strong bg-sidebar/95 shadow-card backdrop-blur-xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
@@ -195,7 +251,7 @@ export default function CommandPalette({
                 runItem(filtered[activeIndex]);
               }
             }}
-            placeholder="Jump to a session, launch an instant lab, or switch theme…"
+            placeholder="Jump to a session, launch an instant lab, or switch palette…"
             className="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-faint focus:outline-none"
           />
           <kbd className="rounded border border-line bg-app px-1.5 py-0.5 font-mono text-[10px] text-faint">
@@ -203,45 +259,76 @@ export default function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-2">
+        <div className="max-h-[420px] space-y-2 overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <p className="px-3 py-8 text-center text-xs text-faint">No matching commands.</p>
           ) : (
-            filtered.map((item, index) => {
-              const selected = index === activeIndex;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => runItem(item)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors ${
-                    selected ? "bg-hover text-ink" : "text-muted hover:bg-hover/60"
-                  }`}
-                >
-                  <span
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${
-                      selected
-                        ? "border-accent/40 bg-accent-soft text-accent"
-                        : "border-line bg-app text-faint"
-                    }`}
-                  >
-                    <Icon name={item.icon} className="h-3.5 w-3.5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-ink">{item.label}</div>
-                    <div className="truncate font-mono text-[10px] text-faint">{item.detail}</div>
-                  </div>
-                  <span className="shrink-0 rounded border border-line bg-app px-1.5 py-0.5 font-mono text-[9px] text-faint uppercase">
-                    {item.group}
-                  </span>
-                </button>
-              );
-            })
+            grouped.map((group) => (
+              <div key={group.name} className="space-y-0.5">
+                <p className="px-2.5 pt-1.5 pb-1 font-mono text-[10px] font-semibold tracking-[0.14em] text-faint uppercase">
+                  {group.name}
+                </p>
+                {group.entries.map(({ item, flatIndex }) => {
+                  const selected = flatIndex === activeIndex;
+                  return (
+                    <button
+                      key={item.id}
+                      ref={(el) => {
+                        itemRefs.current[flatIndex] = el;
+                      }}
+                      type="button"
+                      onMouseEnter={() => setActiveIndex(flatIndex)}
+                      onClick={() => runItem(item)}
+                      className={`flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        selected ? "bg-hover text-ink" : "text-muted hover:bg-hover/60"
+                      }`}
+                    >
+                      {item.swatch ? (
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center gap-0.5 rounded-lg border"
+                          style={{
+                            background: item.swatch.bg,
+                            borderColor: item.swatch.border,
+                          }}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ background: item.swatch.accent }}
+                          />
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{ background: item.swatch.purple }}
+                          />
+                        </span>
+                      ) : (
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                            selected
+                              ? "border-accent/40 bg-accent-soft text-accent"
+                              : "border-line bg-app text-faint"
+                          }`}
+                        >
+                          <Icon name={item.icon} className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-ink">{item.label}</div>
+                        <div className="truncate font-mono text-[10px] text-faint">{item.detail}</div>
+                      </div>
+                      {item.shortcut && (
+                        <kbd className="shrink-0 rounded border border-line bg-app px-1.5 py-0.5 font-mono text-[10px] text-faint">
+                          {item.shortcut}
+                        </kbd>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))
           )}
         </div>
 
-        <div className="flex items-center gap-4 border-t border-line bg-app/60 px-4 py-2 font-mono text-[10px] text-faint">
+        <div className="flex items-center gap-4 border-t border-line bg-app/50 px-4 py-2 font-mono text-[10px] text-faint">
           <span>↑↓ navigate</span>
           <span>↵ execute</span>
           <span className="ml-auto">⌘/Ctrl + K</span>

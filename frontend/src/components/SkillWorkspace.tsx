@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchSkillOverview } from "../lib/api";
+import { fetchArtifactIntegrity, fetchSkillOverview } from "../lib/api";
 import { errorMessage } from "../lib/format";
 import {
   evidenceCountLabel,
   filterSkillEvidence,
   type SkillFilter,
 } from "../lib/skill-workspace";
-import type { SkillEvidence, SkillOverview } from "../types";
+import type { ArtifactIntegrityReport, SkillEvidence, SkillOverview } from "../types";
 import SkillGraph from "./SkillGraph";
 import { Icon } from "./icons";
 
@@ -66,10 +66,23 @@ export default function SkillWorkspace({
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [policyOpen, setPolicyOpen] = useState(false);
+  const [integrity, setIntegrity] = useState<ArtifactIntegrityReport | null>(null);
+  const [nextPathOpen, setNextPathOpen] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
+
+  useEffect(() => {
+    if (!policyOpen || integrity) return;
+    const controller = new AbortController();
+    void fetchArtifactIntegrity(controller.signal)
+      .then((res) => {
+        if (alive.current && !controller.signal.aborted) setIntegrity(res);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [policyOpen, integrity]);
 
   useEffect(() => {
     alive.current = true;
@@ -77,6 +90,17 @@ export default function SkillWorkspace({
       alive.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!policyOpen || integrity) return;
+    const controller = new AbortController();
+    void fetchArtifactIntegrity(controller.signal)
+      .then((res) => {
+        if (alive.current && !controller.signal.aborted) setIntegrity(res);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [policyOpen, integrity]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,7 +159,7 @@ export default function SkillWorkspace({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line bg-app/90 px-4 lg:px-6">
+      <header className="ops-header flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-4 lg:px-6">
         <button
           type="button"
           className={`rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink ${
@@ -212,6 +236,17 @@ export default function SkillWorkspace({
                 <span>Ontology {data.ontology.version}</span>
                 <span>Status: {data.ontology.status}</span>
                 <span>Rubric criteria: {data.rubric_criteria.map((c) => c.dimension).join(", ")}</span>
+                {integrity && (
+                  <span
+                    className={`ml-auto inline-flex items-center gap-1 rounded border px-1.5 py-0.5 ${
+                      integrity.invalid_artifact_refs.length === 0
+                        ? "border-success/30 bg-success/10 text-success"
+                        : "border-danger/30 bg-danger/10 text-danger"
+                    }`}
+                  >
+                    SHA-256 ledger: {integrity.checked} verified · {integrity.invalid_artifact_refs.length} invalid
+                  </span>
+                )}
               </div>
             </section>
           )}
@@ -247,49 +282,60 @@ export default function SkillWorkspace({
               {data.recommended_next.length > 0 && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-mono text-[11px] font-semibold tracking-[0.14em] text-faint uppercase">
-                      Suggested next path
-                    </h2>
+                    <button
+                      type="button"
+                      aria-expanded={nextPathOpen}
+                      onClick={() => setNextPathOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-[0.14em] text-faint uppercase transition-colors hover:text-ink"
+                    >
+                      <Icon
+                        name="chevron-right"
+                        className={`h-3 w-3 transition-transform ${nextPathOpen ? "rotate-90" : ""}`}
+                      />
+                      Suggested next path ({data.recommended_next.length})
+                    </button>
                     <span className="font-mono text-[10px] text-faint">
                       Coverage sequence · not difficulty
                     </span>
                   </div>
-                  <div className="grid gap-3 md:grid-cols-3">
-                    {data.recommended_next.map((item) => (
-                      <article
-                        key={item.skill_id}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-card p-3.5 transition-colors hover:border-line-strong"
-                      >
-                        <div>
-                          <p className="font-mono text-[10px] text-accent">{item.skill_id}</p>
-                          <h3 className="mt-0.5 font-display text-sm font-semibold text-ink">
-                            {item.name}
-                          </h3>
-                          <p className="mt-1 text-xs leading-5 text-muted">{item.reason}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            className={primaryBtn}
-                            onClick={() => onPracticeSkill(item.query)}
-                          >
-                            Practice →
-                          </button>
-                          {item.session_id && (
+                  {nextPathOpen && (
+                    <div className="animate-fade-up grid gap-3 md:grid-cols-3">
+                      {data.recommended_next.map((item) => (
+                        <article
+                          key={item.skill_id}
+                          className="ops-card-interactive flex flex-col justify-between gap-3 rounded-xl border border-line bg-card p-3.5 hover:border-line-strong"
+                        >
+                          <div>
+                            <p className="font-mono text-[10px] text-accent">{item.skill_id}</p>
+                            <h3 className="mt-0.5 font-display text-sm font-semibold text-ink">
+                              {item.name}
+                            </h3>
+                            <p className="mt-1 text-xs leading-5 text-muted">{item.reason}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
                             <button
                               type="button"
-                              className={outlineBtn}
-                              onClick={() => {
-                                void openSession(item.session_id);
-                              }}
+                              className={primaryBtn}
+                              onClick={() => onPracticeSkill(item.query)}
                             >
-                              Open chat
+                              Practice →
                             </button>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
+                            {item.session_id && (
+                              <button
+                                type="button"
+                                className={outlineBtn}
+                                onClick={() => {
+                                  void openSession(item.session_id);
+                                }}
+                              >
+                                Open chat
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
             </>
@@ -388,9 +434,17 @@ export default function SkillWorkspace({
           )}
 
           {loading ? (
-            <p role="status" className="text-xs text-muted">
-              Loading competency map…
-            </p>
+            <div className="space-y-5" role="status" aria-label="Loading competency map">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="ops-shimmer h-24 rounded-xl" />
+                ))}
+              </div>
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+                <div className="ops-shimmer h-[420px] rounded-2xl" />
+                <div className="ops-shimmer h-[420px] rounded-2xl" />
+              </div>
+            </div>
           ) : data ? (
             visible.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-line bg-card/50 py-12 text-center">
@@ -460,6 +514,7 @@ export default function SkillWorkspace({
                       skill={selected}
                       onPractice={onPracticeSkill}
                       onOpenSession={openSession}
+                      onSelectSkill={setSelectedId}
                     />
                   </div>
                 )}
@@ -491,10 +546,19 @@ function StatCard({
         : tone === "muted"
           ? "text-muted"
           : "text-ink";
+  const stripTone =
+    tone === "accent"
+      ? "bg-accent"
+      : tone === "success"
+        ? "bg-success"
+        : tone === "muted"
+          ? "bg-line-strong"
+          : "bg-purple";
   return (
-    <div className="rounded-xl border border-line bg-card p-4">
+    <div className="ops-card relative overflow-hidden rounded-xl border border-line bg-card p-4">
+      <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-[2px] opacity-65 ${stripTone}`} />
       <p className="font-mono text-[10px] tracking-wider text-faint uppercase">{label}</p>
-      <p className={`mt-1 font-display text-2xl font-bold ${toneColor}`}>{value}</p>
+      <p className={`mt-1 font-display text-2xl font-bold tabular-nums ${toneColor}`}>{value}</p>
       <p className="mt-1 truncate text-[11px] text-faint">{sub}</p>
     </div>
   );
@@ -582,15 +646,17 @@ function SkillDossier({
   skill,
   onPractice,
   onOpenSession,
+  onSelectSkill,
 }: {
   skill: SkillEvidence;
   onPractice: (prompt: string) => void;
   onOpenSession: (id: string | null) => Promise<void>;
+  onSelectSkill: (id: string) => void;
 }) {
   const a = skill.activity;
   return (
     <aside
-      className="space-y-3 rounded-2xl border border-line-strong bg-card p-4 shadow-card"
+      className="ops-card space-y-3 rounded-2xl border border-line-strong bg-card p-4 shadow-card"
       aria-label={`Details for ${skill.name}`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -620,6 +686,32 @@ function SkillDossier({
           </div>
         ))}
       </div>
+
+      {skill.prerequisite_evidence.length > 0 && (
+        <div>
+          <h4 className="font-mono text-[10px] font-semibold tracking-wider text-faint uppercase">
+            Prerequisites
+          </h4>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {skill.prerequisite_evidence.map((pre) => (
+              <button
+                key={pre.id}
+                type="button"
+                onClick={() => onSelectSkill(pre.id)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-app px-2 py-1 font-mono text-[10px] text-muted transition-colors hover:border-accent/45 hover:text-accent"
+                title={`Jump to ${pre.name}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    pre.has_guided_attempt ? "bg-success" : "bg-line-strong"
+                  }`}
+                />
+                {pre.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <h4 className="font-mono text-[10px] font-semibold tracking-wider text-faint uppercase">

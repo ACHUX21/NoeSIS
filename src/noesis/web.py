@@ -124,6 +124,11 @@ class SessionArchiveRequest(BaseModel):
     archived: bool = True
 
 
+class SessionRenameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    goal: str = Field(min_length=1, max_length=2000)
+
+
 class SettingsUpdate(BaseModel):
     """Partial update; only fields present in the request are applied.
 
@@ -768,6 +773,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if task_challenges:
             payload = {**payload, "task_challenges": task_challenges}
         return payload
+
+    @app.patch("/api/sessions/{session_id}")
+    async def rename_session(session_id: str, request: SessionRenameRequest):
+        try:
+            return memory.rename_session(session_id, request.goal)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Session not found.") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/api/sessions/{session_id}/archive")
     async def archive_session(session_id: str, request: SessionArchiveRequest):

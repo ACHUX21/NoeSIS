@@ -14,6 +14,8 @@ import { LearningRequestKeys } from "../lib/learning";
 import { safeLocalLabUrl, sourceRequirementBadge } from "../lib/live-ctfs";
 import type { ArchiveCandidate, BuiltinDrill, LiveCtf, LiveCtfState, SourceRequirement } from "../types";
 import { Icon } from "./icons";
+import { useToast } from "./ToastHost";
+import CodecInspector from "./workbench/CodecInspector";
 import HttpRepeater from "./workbench/HttpRepeater";
 import InstantDrillsTab from "./workbench/InstantDrillsTab";
 import SourceExplorer from "./workbench/SourceExplorer";
@@ -78,6 +80,7 @@ export default function LiveCtfPanel({
   onCaptureToNotebook,
   onRecommendationsChange,
   preferredSubView,
+  preferredToolTab,
 }: {
   sessionId: string;
   goal: string;
@@ -91,7 +94,9 @@ export default function LiveCtfPanel({
   onCaptureToNotebook?: (draft: { title: string; kind: string; content: string }) => void;
   onRecommendationsChange?: (count: number) => void;
   preferredSubView?: { key: number; view: SubView } | null;
+  preferredToolTab?: { key: number; tab: "overview" | "repeater" | "source" } | null;
 }) {
+  const { toast } = useToast();
   const [data, setData] = useState<LiveCtfState | null>(null);
   const [drills, setDrills] = useState<BuiltinDrill[]>([]);
   const [view, setView] = useState<SubView>("drills");
@@ -108,6 +113,7 @@ export default function LiveCtfPanel({
   const [authorized, setAuthorized] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<"all" | SourceRequirement["mode"]>("all");
   const [flag, setFlag] = useState("");
+  const [wrongFlagTick, setWrongFlagTick] = useState(0);
   const [, setTick] = useState(0);
   const keys = useRef(new LearningRequestKeys());
   const alive = useRef(true);
@@ -263,15 +269,17 @@ export default function LiveCtfPanel({
   }
 
   const subTabClass = (selected: boolean) =>
-    `flex-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-center font-mono text-[10px] font-medium transition-colors ${
-      selected ? "bg-card text-ink shadow-xs" : "text-faint hover:text-ink"
+    `flex-1 whitespace-nowrap border-b-2 px-1 py-2 text-center font-mono text-[10.5px] font-medium transition-colors ${
+      selected
+        ? "border-accent text-ink"
+        : "border-transparent text-faint hover:text-ink"
     }`;
 
   return (
     <section className="space-y-3" aria-label="CTFs">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 border-b border-line">
         <div
-          className="flex flex-1 items-center gap-1 rounded-lg border border-line bg-app p-0.5"
+          className="flex flex-1 items-center gap-1"
           role="tablist"
           aria-label="CTF views"
         >
@@ -341,7 +349,7 @@ export default function LiveCtfPanel({
       {solvedBanner && (
         <div
           role="status"
-          className="space-y-2 rounded-xl border border-success/40 bg-success/10 p-3 text-xs"
+          className="ops-card animate-solve-pop space-y-2 rounded-xl border border-success/45 bg-success/12 p-3 text-xs"
         >
           <div className="flex items-center gap-2 font-semibold text-success">
             <Icon name="flag" className="h-3.5 w-3.5" />
@@ -409,10 +417,24 @@ export default function LiveCtfPanel({
               configured={configured}
               flag={flag}
               setFlag={setFlag}
+              wrongFlagTick={wrongFlagTick}
+              preferredToolTab={preferredToolTab}
               onHint={onHint}
               onCaptureToNotebook={onCaptureToNotebook}
               onStop={() => {
-                void mutate("stop", { id: active.id }, () => stopLiveCtf(sessionId, active.id), true);
+                void mutate(
+                  "stop",
+                  { id: active.id },
+                  async () => {
+                    await stopLiveCtf(sessionId, active.id);
+                    toast({
+                      title: "Lab stopped & cleaned up",
+                      detail: active.challenge.title,
+                      tone: "info",
+                    });
+                  },
+                  true,
+                );
               }}
               onLaunch={() => {
                 void mutate("launch", { id: active.id }, (request_id) =>
@@ -430,15 +452,16 @@ export default function LiveCtfPanel({
                   const result = await submitLiveFlag(sessionId, active.id, { request_id, flag });
                   if (!alive.current) return;
                   if (result.correct) {
-                    setSolvedBanner({
-                      title,
-                      message: result.cleanup_pending
-                        ? `Solved ${title}! Docker/app teardown pending — retry Stop in Lab Ops.`
-                        : `Solved ${title}! Docker & local app verified down.`,
-                    });
+                    const msg = result.cleanup_pending
+                      ? `Solved ${title}! Docker/app teardown pending — retry Stop in Lab Ops.`
+                      : `Solved ${title}! Docker & local app verified down.`;
+                    setSolvedBanner({ title, message: msg });
+                    toast({ title: `Solved: ${title}`, detail: "Flag verified privately.", tone: "success", durationMs: 5000 });
                     setView("history");
                   } else {
+                    setWrongFlagTick((v) => v + 1);
                     setNotice("Incorrect flag — no points deducted.");
+                    toast({ title: "Incorrect flag", detail: "No points deducted.", tone: "warn", durationMs: 2600 });
                   }
                   setFlag("");
                 });
@@ -727,6 +750,8 @@ function ActiveCard({
   configured,
   flag,
   setFlag,
+  wrongFlagTick,
+  preferredToolTab,
   onHint,
   onStop,
   onLaunch,
@@ -740,19 +765,46 @@ function ActiveCard({
   configured: boolean;
   flag: string;
   setFlag: (value: string) => void;
+  wrongFlagTick?: number;
+  preferredToolTab?: { key: number; tab: "overview" | "repeater" | "source" } | null;
   onHint: () => void;
   onStop: () => void;
   onLaunch: () => void;
   onFlag: () => void;
   onCaptureToNotebook?: (draft: { title: string; kind: string; content: string }) => void;
 }) {
+  const { toast } = useToast();
   const localUrl = safeLocalLabUrl(ctf.lab_url);
   const [launchConsent, setLaunchConsent] = useState(false);
-  const [toolTab, setToolTab] = useState<"overview" | "repeater" | "source">("overview");
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [toolTab, setToolTab] = useState<"overview" | "repeater" | "source" | "codec">("overview");
+  const [injectedHeader, setInjectedHeader] = useState<{ key: number; headerLine: string } | null>(null);
+  const injectSeq = useRef(0);
+  const appliedToolTabKey = useRef<number | null>(null);
   useEffect(() => {
     setLaunchConsent(false);
+    setConfirmStop(false);
     setToolTab("overview");
   }, [ctf.id, ctf.lab_status]);
+
+  useEffect(() => {
+    if (!preferredToolTab || appliedToolTabKey.current === preferredToolTab.key) return;
+    appliedToolTabKey.current = preferredToolTab.key;
+    setToolTab(preferredToolTab.tab);
+  }, [preferredToolTab]);
+
+  async function copyUrl() {
+    if (!localUrl) return;
+    try {
+      await navigator.clipboard.writeText(localUrl);
+      setCopiedUrl(true);
+      toast({ title: "Lab URL copied", detail: localUrl, tone: "success", durationMs: 2200 });
+      window.setTimeout(() => setCopiedUrl(false), 1600);
+    } catch {
+      toast({ title: "Clipboard unavailable", tone: "warn" });
+    }
+  }
 
   const remaining = timeUntil(ctf.expires_at);
   const currentStep = stepIndex(ctf.build?.stage);
@@ -764,7 +816,9 @@ function ActiveCard({
 
   return (
     <article
-      className="space-y-3.5 rounded-xl border border-line-strong bg-app/50 p-3.5"
+      className={`ops-card space-y-3.5 rounded-xl border bg-app/50 p-3.5 ${
+        isRunning ? "border-success/40" : "border-line-strong"
+      }`}
       aria-label="Active CTF challenge"
     >
       <div className="flex items-start gap-2.5">
@@ -814,18 +868,29 @@ function ActiveCard({
 
       {isRunning && localUrl && (
         <div className="space-y-1.5">
-          <a
-            href={localUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-3.5 py-2.5 text-xs font-semibold text-on-accent shadow-sm transition-colors hover:bg-accent-hover"
-          >
-            <Icon name="external" className="h-3.5 w-3.5" />
-            Open local challenge
-            <span className="font-mono text-[10px] opacity-80">
-              ({localUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")})
-            </span>
-          </a>
+          <div className="flex gap-1.5">
+            <a
+              href={localUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ops-card flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2.5 text-xs font-semibold text-on-accent shadow-xs transition-colors hover:bg-accent-hover"
+            >
+              <Icon name="external" className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Open local challenge</span>
+              <span className="hidden font-mono text-[10px] opacity-80 sm:inline">
+                ({localUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")})
+              </span>
+            </a>
+            <button
+              type="button"
+              onClick={() => void copyUrl()}
+              title={`Copy ${localUrl}`}
+              aria-label="Copy local challenge URL"
+              className="inline-flex w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-muted transition-colors hover:border-line-strong hover:text-ink"
+            >
+              <Icon name={copiedUrl ? "check" : "copy"} className={`h-3.5 w-3.5 ${copiedUrl ? "text-success" : ""}`} />
+            </button>
+          </div>
           <div className="flex items-center justify-between font-mono text-[10px] text-faint">
             <span>
               {ctf.build?.profile === "ai_docker"
@@ -917,25 +982,27 @@ function ActiveCard({
       )}
 
       {isRunning && (
-        <div className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-card p-0.5">
+        <div className="grid grid-cols-4 gap-1 rounded-xl border border-line bg-card/85 p-1">
           {(
             [
-              { id: "overview" as const, label: "Flag & Controls" },
-              { id: "repeater" as const, label: "Repeater" },
-              { id: "source" as const, label: `Source (${ctf.source_files.length})` },
+              { id: "overview" as const, label: "Controls", icon: "flag" as const },
+              { id: "repeater" as const, label: "Repeater", icon: "terminal" as const },
+              { id: "source" as const, label: `Src (${ctf.source_files.length})`, icon: "code" as const },
+              { id: "codec" as const, label: "Codec", icon: "key" as const },
             ]
           ).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setToolTab(item.id)}
-              className={`rounded-md px-2 py-1 font-mono text-[10px] font-medium transition-colors ${
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1 font-mono text-[10px] font-medium transition-all ${
                 toolTab === item.id
                   ? "bg-accent-soft text-accent"
                   : "text-faint hover:text-ink"
               }`}
             >
-              {item.label}
+              <Icon name={item.icon} className="h-3 w-3 shrink-0" />
+              <span className="truncate">{item.label}</span>
             </button>
           ))}
         </div>
@@ -945,7 +1012,20 @@ function ActiveCard({
         <HttpRepeater
           sessionId={sessionId}
           liveId={ctf.id}
+          labUrl={localUrl}
           defaultPath={defaultProbePath}
+          injectedHeader={injectedHeader}
+          onCaptureToNotebook={onCaptureToNotebook}
+        />
+      )}
+
+      {isRunning && toolTab === "codec" && (
+        <CodecInspector
+          onSendHeader={(headerLine) => {
+            injectSeq.current += 1;
+            setInjectedHeader({ key: injectSeq.current, headerLine });
+            setToolTab("repeater");
+          }}
           onCaptureToNotebook={onCaptureToNotebook}
         />
       )}
@@ -975,7 +1055,10 @@ function ActiveCard({
           {ctf.topology && <Topology topology={ctf.topology} ready={isRunning} />}
 
           <form
-            className="space-y-2 rounded-lg border border-line bg-card p-3"
+            key={`flag-form-${wrongFlagTick ?? 0}`}
+            className={`ops-card space-y-2 rounded-xl border border-line bg-card p-3 ${
+              (wrongFlagTick ?? 0) > 0 ? "animate-shake border-warn/45" : ""
+            }`}
             onSubmit={(event) => {
               event.preventDefault();
               onFlag();
@@ -1012,23 +1095,51 @@ function ActiveCard({
           </form>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className={`${outlineBtn} flex-1 border-warn/30 text-warn hover:border-warn/60 hover:text-warn`}
-              disabled={busy || !writable || !configured}
-              onClick={onHint}
-            >
-              Short hint (−{ctf.hint_cost} pts)
-            </button>
-            <button
-              type="button"
-              className={`${outlineBtn} hover:border-danger/50 hover:text-danger`}
-              disabled={busy}
-              onClick={onStop}
-            >
-              <Icon name="stop" className="h-3 w-3" />
-              Stop
-            </button>
+            {confirmStop ? (
+              <>
+                <span className="min-w-0 flex-1 font-mono text-[10.5px] text-danger">
+                  Stop &amp; remove lab?
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmStop(false);
+                    onStop();
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-danger/50 bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25 disabled:opacity-40"
+                >
+                  Confirm stop
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmStop(false)}
+                  className={outlineBtn}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`${outlineBtn} flex-1 border-warn/30 text-warn hover:border-warn/60 hover:text-warn`}
+                  disabled={busy || !writable || !configured}
+                  onClick={onHint}
+                >
+                  Short hint (−{ctf.hint_cost} pts)
+                </button>
+                <button
+                  type="button"
+                  className={`${outlineBtn} hover:border-danger/50 hover:text-danger`}
+                  disabled={busy}
+                  onClick={() => setConfirmStop(true)}
+                >
+                  <Icon name="stop" className="h-3 w-3" />
+                  Stop
+                </button>
+              </>
+            )}
           </div>
           <p className="font-mono text-[10px] text-faint">
             {ctf.hints_used} hint{ctf.hints_used === 1 ? "" : "s"} used · game points only

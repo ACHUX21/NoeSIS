@@ -21,6 +21,8 @@ import type {
   LabProbeRequest,
   LabProbeResponse,
   SourcePreviewResponse,
+  SessionAuditEvent,
+  ArtifactIntegrityReport,
 } from "../types";
 
 async function asJson<T>(response: Response): Promise<T> {
@@ -132,6 +134,26 @@ export function archiveSession(id: string, archived: boolean): Promise<LearningS
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ archived }),
   }).then(asJson<LearningSession>);
+}
+
+export function renameSession(id: string, goal: string): Promise<LearningSession> {
+  return fetch(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ goal }),
+  }).then(asJson<LearningSession>);
+}
+
+export function fetchSessionEvents(id: string, signal?: AbortSignal): Promise<{ events: SessionAuditEvent[] }> {
+  return fetch(`/api/sessions/${encodeURIComponent(id)}/events`, signal ? { signal } : undefined).then(
+    asJson<{ events: SessionAuditEvent[] }>,
+  );
+}
+
+export function fetchArtifactIntegrity(signal?: AbortSignal): Promise<ArtifactIntegrityReport> {
+  return fetch("/api/artifacts/integrity", signal ? { signal } : undefined).then(
+    asJson<ArtifactIntegrityReport>,
+  );
 }
 
 export function fetchDrills(): Promise<{ drills: BuiltinDrill[] }> {

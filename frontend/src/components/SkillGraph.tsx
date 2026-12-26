@@ -135,14 +135,14 @@ export default function SkillGraph({
     }
 
     const colKeys = [...columns.keys()].sort((a, b) => a - b);
-    const nodeW = 192;
-    const nodeH = 72;
-    const colGap = 52;
-    const rowGap = 16;
-    const padX = 20;
-    const topHeaderH = 28;
-    const padTop = 36; // leaves clear corridor above row 0 for skip-column arcs
-    const padBottom = 24;
+    const nodeW = 216;
+    const nodeH = 78;
+    const colGap = 56;
+    const rowGap = 18;
+    const padX = 24;
+    const topHeaderH = 30;
+    const padTop = 38; // leaves clear corridor above row 0 for skip-column arcs
+    const padBottom = 26;
 
     const maxRows = Math.max(1, ...colKeys.map((k) => columns.get(k)!.length));
     const bodyH = maxRows * nodeH + Math.max(0, maxRows - 1) * rowGap;
@@ -344,11 +344,19 @@ export default function SkillGraph({
           >
             +
           </button>
+          <button
+            type="button"
+            onClick={() => setScale(1)}
+            className="ml-1 rounded-md border border-line bg-card px-2 py-0.5 text-muted transition-colors hover:border-line-strong hover:text-ink"
+            title="Fit to viewport"
+          >
+            Fit
+          </button>
           {scale !== 1 && (
             <button
               type="button"
               onClick={() => setScale(1)}
-              className="ml-1 rounded-md border border-line bg-card px-2 py-0.5 text-faint transition-colors hover:text-ink"
+              className="rounded-md border border-line bg-card px-2 py-0.5 text-faint transition-colors hover:text-ink"
             >
               Reset
             </button>
@@ -376,6 +384,16 @@ export default function SkillGraph({
               className="block h-auto w-full select-none"
             >
               <defs>
+                <pattern id="skill-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+                  <circle cx="1" cy="1" r="0.9" fill="var(--tn-line)" opacity="0.55" />
+                </pattern>
+                <filter id="skill-glow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
                 <marker
                   id="skill-arrow-muted"
                   viewBox="0 0 10 10"
@@ -410,6 +428,8 @@ export default function SkillGraph({
                   <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--tn-success)" />
                 </marker>
               </defs>
+
+              <rect x={0} y={0} width={dag.width} height={dag.height} fill="url(#skill-grid-dots)" />
 
               {dag.colHeaders.map((header) => (
                 <text
@@ -453,8 +473,9 @@ export default function SkillGraph({
                     d={edge.path}
                     fill="none"
                     stroke={stroke}
-                    strokeWidth={isUp || isDown ? 2.2 : 1.5}
+                    strokeWidth={isUp || isDown ? 2.4 : 1.5}
                     strokeDasharray={isUp || isDown ? undefined : "4 3"}
+                    className={isUp || isDown ? "ops-edge-flow" : undefined}
                     opacity={opacity}
                     markerEnd={marker}
                   />
@@ -498,7 +519,8 @@ export default function SkillGraph({
                         fill="none"
                         stroke="var(--tn-accent)"
                         strokeWidth={2}
-                        opacity={0.45}
+                        opacity={0.55}
+                        filter="url(#skill-glow)"
                       />
                     )}
                     <rect
@@ -516,7 +538,7 @@ export default function SkillGraph({
                       fontFamily="var(--font-mono)"
                       fill="var(--tn-faint)"
                     >
-                      {shortSkillName(skill.id, 17)}
+                      {shortSkillName(skill.id, 21)}
                     </text>
                     <text
                       x={dag.nodeW - 12}
@@ -531,13 +553,13 @@ export default function SkillGraph({
                     </text>
                     <text
                       x={12}
-                      y={39}
-                      fontSize={11.5}
+                      y={42}
+                      fontSize={12}
                       fontFamily="var(--font-display)"
                       fontWeight={600}
                       fill="var(--tn-ink)"
                     >
-                      {shortSkillName(skill.name, 21)}
+                      {shortSkillName(skill.name, 26)}
                     </text>
 
                     {/* 3-step honest evidence depth meter */}
@@ -545,7 +567,7 @@ export default function SkillGraph({
                       <rect
                         key={seg}
                         x={12 + seg * 24}
-                        y={51}
+                        y={56}
                         width={20}
                         height={4}
                         rx={2}
@@ -555,7 +577,7 @@ export default function SkillGraph({
 
                     <text
                       x={dag.nodeW - 12}
-                      y={57}
+                      y={62}
                       textAnchor="end"
                       fontSize={8.5}
                       fontFamily="var(--font-mono)"
@@ -584,6 +606,12 @@ export default function SkillGraph({
               aria-label="Scaled web competency evidence depth radar graph"
               className="block h-auto w-full select-none"
             >
+              <defs>
+                <radialGradient id="skill-radar-fill" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="var(--tn-purple)" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="var(--tn-accent)" stopOpacity="0.16" />
+                </radialGradient>
+              </defs>
               {/* Concentric scale rings */}
               {radar.rings.map((ring) => {
                 const r = (ring.level / 3) * radar.maxR;
@@ -654,7 +682,7 @@ export default function SkillGraph({
               {radar.axes.length >= 3 && (
                 <polygon
                   points={radar.polygon}
-                  fill="color-mix(in srgb, var(--tn-accent) 22%, transparent)"
+                  fill="url(#skill-radar-fill)"
                   stroke="var(--tn-accent)"
                   strokeWidth={2}
                 />
@@ -679,6 +707,17 @@ export default function SkillGraph({
                     }}
                     className="cursor-pointer focus:outline-none"
                   >
+                    {isSelected && (
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={11}
+                        fill="none"
+                        stroke={tone.stroke}
+                        strokeWidth={1.5}
+                        opacity={0.45}
+                      />
+                    )}
                     <circle
                       cx={x}
                       cy={y}

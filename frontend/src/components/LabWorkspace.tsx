@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { fetchLabLibrary, stopLiveCtf } from "../lib/api";
 import { errorMessage, timeUntil } from "../lib/format";
 import { safeLocalLabUrl, sourceRequirementBadge } from "../lib/live-ctfs";
-import type { LabLibrary } from "../types";
+import type { BuiltinDrill, LabLibrary } from "../types";
+import { useToast } from "./ToastHost";
 import { Icon } from "./icons";
 
 const outlineBtn =
@@ -13,16 +14,21 @@ const primaryBtn =
 export default function LabWorkspace({
   onOpenSession,
   onDiscover,
+  drills = [],
+  onLaunchDrill,
   sidebarCollapsed,
   onToggleSidebar,
   onLabMutated,
 }: {
   onOpenSession: (id: string) => Promise<void>;
   onDiscover: () => void;
+  drills?: BuiltinDrill[];
+  onLaunchDrill?: (drill: BuiltinDrill) => Promise<void>;
   sidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onLabMutated?: () => void;
 }) {
+  const { toast } = useToast();
   const [data, setData] = useState<LabLibrary | null>(null);
   const [status, setStatus] = useState<"all" | "active" | "history">("all");
   const [input, setInput] = useState("");
@@ -31,6 +37,8 @@ export default function LabWorkspace({
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
   const [stopping, setStopping] = useState<string | null>(null);
+  const [confirmStopId, setConfirmStopId] = useState<string | null>(null);
+  const [launchingDrillId, setLaunchingDrillId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const alive = useRef(true);
@@ -94,21 +102,20 @@ export default function LabWorkspace({
   }
 
   async function stop(item: LabLibrary["ctfs"][number]) {
-    if (
-      stopping ||
-      !window.confirm(
-        `Stop ${item.challenge.title}? The local container will be removed while your session history stays intact.`,
-      )
-    ) {
-      return;
-    }
+    if (stopping) return;
     setStopping(item.id);
+    setConfirmStopId(null);
     setError(null);
     try {
       await stopLiveCtf(item.session_id, item.id);
       if (alive.current) {
         setRefresh((value) => value + 1);
         onLabMutated?.();
+        toast({
+          title: "Lab stopped & verified down",
+          detail: item.challenge.title,
+          tone: "info",
+        });
       }
     } catch (failure) {
       if (alive.current) setError(errorMessage(failure));
@@ -117,9 +124,28 @@ export default function LabWorkspace({
     }
   }
 
+  async function copyLabUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ title: "Lab URL copied", detail: url, tone: "success", durationMs: 2200 });
+    } catch {
+      toast({ title: "Clipboard unavailable", tone: "warn" });
+    }
+  }
+
+  async function quickLaunch(drill: BuiltinDrill) {
+    if (!onLaunchDrill || launchingDrillId) return;
+    setLaunchingDrillId(drill.id);
+    try {
+      await onLaunchDrill(drill);
+    } finally {
+      if (alive.current) setLaunchingDrillId(null);
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-line bg-app/90 px-4 lg:px-6">
+      <header className="ops-header flex h-13 shrink-0 items-center gap-2.5 border-b border-line px-4 lg:px-6">
         <button
           type="button"
           className={`rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink ${
@@ -170,16 +196,17 @@ export default function LabWorkspace({
           {data && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Lab summary">
               {[
-                { label: "Active", value: data.summary.active, tone: "text-accent" },
-                { label: "Solved", value: data.summary.solved, tone: "text-success" },
-                { label: "Stopped", value: data.summary.stopped, tone: "text-muted" },
-                { label: "Managed instances", value: data.summary.managed_labs, tone: "text-ink" },
+                { label: "Active", value: data.summary.active, tone: "text-accent", strip: "bg-accent" },
+                { label: "Solved", value: data.summary.solved, tone: "text-success", strip: "bg-success" },
+                { label: "Stopped", value: data.summary.stopped, tone: "text-muted", strip: "bg-line-strong" },
+                { label: "Managed instances", value: data.summary.managed_labs, tone: "text-ink", strip: "bg-purple" },
               ].map((stat) => (
-                <div key={stat.label} className="rounded-xl border border-line bg-card p-4">
+                <div key={stat.label} className="ops-card relative overflow-hidden rounded-xl border border-line bg-card p-4">
+                  <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-[2px] opacity-65 ${stat.strip}`} />
                   <p className="font-mono text-[10px] tracking-wider text-faint uppercase">
                     {stat.label}
                   </p>
-                  <p className={`mt-1 font-display text-2xl font-bold ${stat.tone}`}>
+                  <p className={`mt-1 font-display text-2xl font-bold tabular-nums ${stat.tone}`}>
                     {stat.value}
                   </p>
                 </div>
@@ -248,9 +275,17 @@ export default function LabWorkspace({
           )}
 
           {loading ? (
-            <p role="status" className="text-xs text-muted">
-              Loading isolated lab runs…
-            </p>
+            <div className="space-y-4" role="status" aria-label="Loading isolated lab runs">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="ops-shimmer h-20 rounded-xl" />
+                ))}
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="ops-shimmer h-48 rounded-2xl" />
+                <div className="ops-shimmer h-48 rounded-2xl" />
+              </div>
+            </div>
           ) : data ? (
             <>
               <div className="flex items-center justify-between font-mono text-[10px] text-faint">
@@ -298,10 +333,13 @@ export default function LabWorkspace({
                     return (
                       <article
                         key={item.id}
-                        className={`flex flex-col gap-3 rounded-2xl border bg-card p-4 transition-colors ${
-                          isLive ? "border-success/40" : "border-line hover:border-line-strong"
+                        className={`ops-card relative flex flex-col gap-3 overflow-hidden rounded-2xl border bg-card p-4 transition-colors ${
+                          isLive ? "border-success/45" : "border-line hover:border-line-strong"
                         }`}
                       >
+                        {isLive && (
+                          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-success" />
+                        )}
                         <div className="flex items-start gap-2.5">
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
@@ -391,27 +429,56 @@ export default function LabWorkspace({
                             {item.status === "active" ? "Open workbench" : "Review session"}
                           </button>
                           {url && (
-                            <a
-                              className={outlineBtn}
-                              href={url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              Open lab
-                              <Icon name="external" className="h-3 w-3" />
-                            </a>
+                            <>
+                              <a
+                                className={outlineBtn}
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                Open lab
+                                <Icon name="external" className="h-3 w-3" />
+                              </a>
+                              <button
+                                type="button"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-app/70 text-muted transition-colors hover:border-line-strong hover:text-ink"
+                                title={`Copy ${url}`}
+                                aria-label="Copy lab URL"
+                                onClick={() => void copyLabUrl(url)}
+                              >
+                                <Icon name="copy" className="h-3.5 w-3.5" />
+                              </button>
+                            </>
                           )}
                           {(item.status === "active" || managed) && (
-                            <button
-                              type="button"
-                              className={`${outlineBtn} ml-auto hover:border-danger/50 hover:text-danger`}
-                              disabled={Boolean(stopping)}
-                              onClick={() => {
-                                void stop(item);
-                              }}
-                            >
-                              {stopping === item.id ? "Stopping…" : "Stop"}
-                            </button>
+                            confirmStopId === item.id ? (
+                              <div className="ml-auto flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={Boolean(stopping)}
+                                  onClick={() => void stop(item)}
+                                  className="rounded-lg border border-danger/50 bg-danger/15 px-2.5 py-1.5 text-xs font-semibold text-danger transition-colors hover:bg-danger/25 disabled:opacity-40"
+                                >
+                                  {stopping === item.id ? "Stopping…" : "Confirm stop"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmStopId(null)}
+                                  className={outlineBtn}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className={`${outlineBtn} ml-auto hover:border-danger/50 hover:text-danger`}
+                                disabled={Boolean(stopping)}
+                                onClick={() => setConfirmStopId(item.id)}
+                              >
+                                Stop
+                              </button>
+                            )
                           )}
                         </div>
                       </article>
@@ -434,6 +501,61 @@ export default function LabWorkspace({
               )}
             </>
           ) : null}
+
+          {drills.length > 0 && onLaunchDrill && (
+            <section className="space-y-3 border-t border-line pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold tracking-[0.14em] text-faint uppercase">
+                  <span className="h-1.5 w-1.5 rounded-full bg-success" />
+                  Quick-launch instant drills · no Docker
+                </h2>
+                <span className="font-mono text-[10px] text-faint">
+                  {drills.length} self-contained loopback labs
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {drills.map((drill) => {
+                  const badge = sourceRequirementBadge(drill.source_requirement);
+                  const isStarting = launchingDrillId === drill.id;
+                  return (
+                    <article
+                      key={drill.id}
+                      className="ops-card-interactive flex flex-col gap-2 rounded-xl border border-line bg-card p-3.5 hover:border-success/45"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded border border-success/30 bg-success/10 px-1.5 py-0.5 font-mono text-[9px] text-success uppercase">
+                          {drill.difficulty}
+                        </span>
+                        <span className="font-mono text-[9.5px] text-faint tabular-nums">
+                          ~{drill.estimated_minutes}m
+                        </span>
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-ink">{drill.title}</h3>
+                      <p className="line-clamp-2 text-[11.5px] leading-4.5 text-muted">
+                        {drill.summary}
+                      </p>
+                      <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(launchingDrillId)}
+                          onClick={() => void quickLaunch(drill)}
+                          className={primaryBtn}
+                        >
+                          <Icon name="play" className="h-3 w-3" />
+                          {isStarting ? "Launching…" : "Launch"}
+                        </button>
+                        {badge && (
+                          <span className="font-mono text-[9.5px] text-faint" title={badge.reason}>
+                            {badge.shortLabel}
+                          </span>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </div>

@@ -21,6 +21,7 @@ import {
 } from "../lib/api";
 import { errorMessage, isLocalBaseUrl } from "../lib/format";
 import { Icon, type IconName } from "./icons";
+import { useToast } from "./ToastHost";
 import AboutSettings from "./settings/AboutSettings";
 import AgentsSettings from "./settings/AgentsSettings";
 import AppearanceSettings from "./settings/AppearanceSettings";
@@ -59,7 +60,9 @@ export default function SettingsView({
   sidebarCollapsed,
   onToggleSidebar,
 }: SettingsViewProps) {
+  const { toast } = useToast();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [confirmDiscardProfile, setConfirmDiscardProfile] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -239,6 +242,7 @@ export default function SettingsView({
       setProfileDirty(false);
       setProfileSaved(true);
       onProfileUpdated?.(result);
+      toast({ title: "Profile saved", tone: "success", durationMs: 2200 });
     } catch (error) {
       setProfileError(errorMessage(error));
     } finally {
@@ -262,6 +266,7 @@ export default function SettingsView({
           : updated,
       );
       onProfileUpdated?.(updated);
+      toast({ title: "Avatar updated", tone: "success", durationMs: 2200 });
     } catch (error) {
       setAvatarError(errorMessage(error));
     } finally {
@@ -285,6 +290,7 @@ export default function SettingsView({
           : updated,
       );
       onProfileUpdated?.(updated);
+      toast({ title: "Avatar updated", tone: "success", durationMs: 2200 });
     } catch (error) {
       setAvatarError(errorMessage(error));
     } finally {
@@ -301,9 +307,11 @@ export default function SettingsView({
   }
 
   function closeSettings() {
-    if (profileDirty && !window.confirm("You have unsaved profile changes. Discard them?")) {
+    if (profileDirty && !confirmDiscardProfile) {
+      setConfirmDiscardProfile(true);
       return;
     }
+    setConfirmDiscardProfile(false);
     onClose();
   }
 
@@ -389,6 +397,19 @@ export default function SettingsView({
             }
           : { state: "fail", message: result.error ?? "Connection failed." },
       );
+      toast(
+        result.ok
+          ? {
+              title: "Provider connected",
+              detail: `${result.model_count} model${result.model_count === 1 ? "" : "s"} available.`,
+              tone: "success",
+            }
+          : {
+              title: "Connection failed",
+              detail: result.error ?? "Check your URL or API key.",
+              tone: "danger",
+            },
+      );
     } catch (error) {
       setTest({ state: "fail", message: errorMessage(error) });
     }
@@ -409,7 +430,7 @@ export default function SettingsView({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-13 shrink-0 items-center gap-2 border-b border-line bg-app/90 px-4 lg:px-6">
+      <header className="ops-header flex h-13 shrink-0 items-center gap-2 border-b border-line px-4 lg:px-6">
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -452,6 +473,34 @@ export default function SettingsView({
         </div>
       </header>
 
+      {confirmDiscardProfile && (
+        <div
+          role="alert"
+          className="animate-fade-up flex flex-wrap items-center justify-between gap-2 border-b border-warn/30 bg-warn/10 px-4 py-2 text-xs text-warn lg:px-6"
+        >
+          <span>You have unsaved profile changes. Leave without saving?</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDiscardProfile(false);
+                onClose();
+              }}
+              className="rounded-lg border border-warn/40 bg-warn/15 px-2.5 py-1 text-[11px] font-semibold text-warn hover:bg-warn/25"
+            >
+              Discard &amp; leave
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDiscardProfile(false)}
+              className="rounded-lg border border-line bg-card px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-hover"
+            >
+              Keep editing
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 md:flex-row md:px-6">
           <nav className="flex flex-wrap gap-1 md:w-48 md:shrink-0 md:flex-col">
@@ -466,7 +515,10 @@ export default function SettingsView({
                     : "text-muted hover:bg-hover/60 hover:text-ink"
                 }`}
               >
-                <Icon name={item.icon} className="h-3.5 w-3.5 shrink-0" />
+                <Icon
+                  name={item.icon}
+                  className={`h-3.5 w-3.5 shrink-0 ${tab === item.id ? "text-accent" : ""}`}
+                />
                 {item.label}
               </button>
             ))}
@@ -474,7 +526,10 @@ export default function SettingsView({
 
           <div className="min-w-0 flex-1">
             {loading ? (
-              <p className="text-xs text-muted">Loading settings…</p>
+              <div className="space-y-4" role="status" aria-label="Loading settings">
+                <div className="ops-shimmer h-36 rounded-2xl" />
+                <div className="ops-shimmer h-44 rounded-2xl" />
+              </div>
             ) : loadError ? (
               <div className={`${cardClass} text-xs text-danger`}>{loadError}</div>
             ) : config ? (

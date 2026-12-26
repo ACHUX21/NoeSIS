@@ -246,6 +246,25 @@ class MemoryGateway:
             )
             return self._session(db, session_id)
 
+    def rename_session(self, session_id: str, goal: str) -> dict:
+        cleaned = goal.strip()
+        if not cleaned or len(cleaned) > 2000:
+            raise ValueError("Goal must be between 1 and 2000 characters.")
+        with self.connect() as db:
+            self._session(db, session_id)
+            db.execute(
+                "UPDATE sessions SET goal=?, updated_at=? WHERE id=? AND learner_id=?",
+                (cleaned, now(), session_id, self.learner_id),
+            )
+            self._event(
+                db,
+                "SESSION_RENAMED",
+                session_id,
+                actor="learner",
+                payload={"goal": cleaned},
+            )
+            return self._session(db, session_id)
+
     def list_sessions(self, *, include_archived: bool = False) -> list[dict]:
         archive_clause = "" if include_archived else " AND s.archived_at IS NULL"
         with self.read_connect() as db:

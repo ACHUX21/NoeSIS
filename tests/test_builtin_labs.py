@@ -21,11 +21,11 @@ def _session(client):
     return client.post("/api/sessions", json={"goal": "Master instant web drills"}).json()["id"]
 
 
-def test_drills_catalog_lists_all_six_instant_labs(client):
+def test_drills_catalog_lists_all_eight_instant_labs(client):
     res = client.get("/api/drills")
     assert res.status_code == 200
     drills = res.json()["drills"]
-    assert len(drills) == 6
+    assert len(drills) == 8
     assert {d["id"] for d in drills} == {
         "http-methods-headers",
         "session-cookie-design",
@@ -33,14 +33,21 @@ def test_drills_catalog_lists_all_six_instant_labs(client):
         "parameterized-queries",
         "output-context-encoding",
         "outbound-url-validation",
+        "role-escalation-boundary",
+        "source-sink-taint-audit",
     }
-    for drill in drills:
-        assert drill["source_required"] is False
+    by_id = {d["id"]: d for d in drills}
+    assert by_id["source-sink-taint-audit"]["source_required"] is True
+    assert by_id["source-sink-taint-audit"]["source_requirement"]["mode"] == "required"
+    assert by_id["source-sink-taint-audit"]["source_files"] == ["routes.py", "sanitizer.py"]
+    for drill_id, drill in by_id.items():
         req = drill["source_requirement"]
-        assert req["mode"] == "not_required"
         assert req["verified"] is True
         assert req["basis"] == "authored_drill"
         assert req["label"] and req["reason"]
+        if drill_id != "source-sink-taint-audit":
+            assert drill["source_required"] is False
+            assert req["mode"] == "not_required"
 
 
 def test_http_methods_drill_solve_via_repeater_and_source_preview(client):
@@ -240,3 +247,91 @@ def test_builtin_drill_source_requirement_preview_and_archive_isolation(client):
     assert 'raw_url.startswith("https://docs.example.test")' in preview.json()["content"]
     assert "__NOESIS_FLAG__" in preview.json()["content"]
     client.post(f"/api/sessions/{sid}/ctfs/{ctf['id']}/stop")
+
+
+def test_role_escalation_and_whitebox_source_audit_drills_are_solvable(client):
+    # Role escalation drill (web.authorization)
+    sid1 = _session(client)
+    ctf1 = client.post(
+        f"/api/sessions/{sid1}/drills/launch",
+        json={"request_id": "r-rbac", "drill_id": "role-escalation-boundary", "authorized": True},
+    ).json()
+    lid1 = ctf1["id"]
+    denied = client.post(
+        f"/api/sessions/{sid1}/ctfs/{lid1}/probe",
+        json={"method": "POST", "path": "/api/admin/export"},
+    )
+    assert denied.json()["status_code"] == 403
+    granted = client.post(
+        f"/api/sessions/{sid1}/ctfs/{lid1}/probe",
+        json={
+            "method": "POST",
+            "path": "/api/admin/export",
+            "headers": {"X-Gateway-Role": "admin"},
+        },
+    )
+    assert granted.json()["status_code"] == 200
+    flag1 = json.loads(granted.json()["response_body"])["flag"]
+    assert client.post(
+        f"/api/sessions/{sid1}/ctfs/{lid1}/flags",
+        json={"request_id": "solve-rbac", "flag": flag1},
+    ).json()["correct"] is True
+
+    # White-box source review drill (web.source_review)
+    sid2 = _session(client)
+    ctf2 = client.post(
+        f"/api/sessions/{sid2}/drills/launch",
+        json={"request_id": "r-src", "drill_id": "source-sink-taint-audit", "authorized": True},
+    ).json()
+    lid2 = ctf2["id"]
+    assert ctf2["source_requirement"]["mode"] == "required"
+    token_body = client.post(
+        f"/api/sessions/{sid2}/ctfs/{lid2}/probe",
+        json={"method": "GET", "path": "/api/audit-token"},
+    ).json()["response_body"]
+    nonce = json.loads(token_body)["audit_nonce"]
+
+    no_nonce = client.post(
+        f"/api/sessions/{sid2}/ctfs/{lid2}/probe",
+        json={"method": "GET", "path": "/api/docs?file=....//internal/audit_flag.txt"},
+    )
+    assert no_nonce.json()["status_code"] == 403
+
+    with_nonce = client.post(
+        f"/api/sessions/{sid2}/ctfs/{lid2}/probe",
+        json={
+            "method": "GET",
+            "path": "/api/docs?file=....//internal/audit_flag.txt",
+            "headers": {"X-Audit-Nonce": nonce},
+        },
+    )
+    assert with_nonce.json()["status_code"] == 200
+    flag2 = json.loads(with_nonce.json()["response_body"])["flag"]
+
+    preview = client.post(
+        f"/api/sessions/{sid2}/ctfs/{lid2}/source/preview",
+        json={"request_id": "src-routes", "path": "routes.py", "acknowledge_spoilers": True},
+    ).json()
+    assert "__NOESIS_FLAG__" in preview["content"]
+    assert flag2 not in preview["content"]
+
+    assert client.post(
+        f"/api/sessions/{sid2}/ctfs/{lid2}/flags",
+        json={"request_id": "solve-src", "flag": flag2},
+    ).json()["correct"] is True
+
+
+def test_session_rename_persists_and_audits(client):
+    sid = _session(client)
+    bad = client.patch(f"/api/sessions/{sid}", json={"goal": "   "})
+    assert bad.status_code == 422
+
+    res = client.patch(f"/api/sessions/{sid}", json={"goal": "Audit white-box routes"})
+    assert res.status_code == 200
+    assert res.json()["goal"] == "Audit white-box routes"
+
+    listed = client.get("/api/sessions").json()["sessions"]
+    assert any(s["id"] == sid and s["goal"] == "Audit white-box routes" for s in listed)
+
+    events = client.get(f"/api/sessions/{sid}/events").json()["events"]
+    assert any(e["event_type"] == "SESSION_RENAMED" and e["payload"]["goal"] == "Audit white-box routes" for e in events)

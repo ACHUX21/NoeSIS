@@ -6,14 +6,19 @@ import {
   fetchArtifact,
   fetchAssistance,
   fetchLearningRecords,
+  fetchLiveCtfs,
   fetchSkillCatalog,
   startAttempt,
 } from "../lib/api";
+import { buildSessionWriteupMarkdown } from "../lib/export-writeup";
 import { errorMessage } from "../lib/format";
 import { LearningRequestKeys } from "../lib/learning";
 import type { LearningRecords, LiveCtf, SkillCatalog } from "../types";
 import { Icon } from "./icons";
+import { useToast } from "./ToastHost";
+import CodecInspector from "./workbench/CodecInspector";
 import NotebookTab, { type ArtifactDraft } from "./workbench/NotebookTab";
+import SessionTimelineModal from "./workbench/SessionTimelineModal";
 
 const LiveCtfPanel = lazy(() => import("./LiveCtfPanel"));
 const FormativePanel = lazy(() => import("./FormativePanel"));
@@ -33,6 +38,8 @@ interface WorkbenchDockProps {
   busy: boolean;
   configured: boolean;
   tab: DockTab;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
   onTabChange: (tab: DockTab) => void;
   onClose: () => void;
   onOpenSkills: () => void;
@@ -45,6 +52,8 @@ interface WorkbenchDockProps {
   activeLab: LiveCtf | null;
   onRecommendationsChange?: (count: number) => void;
   preferredLabView?: { key: number; view: "live" | "drills" | "discover" | "history" } | null;
+  preferredToolTab?: { key: number; tab: "overview" | "repeater" | "source" } | null;
+  externalArtifactDraft?: ArtifactDraft | null;
 }
 
 export default function WorkbenchDock({
@@ -55,6 +64,8 @@ export default function WorkbenchDock({
   busy,
   configured,
   tab,
+  expanded = false,
+  onToggleExpand,
   onTabChange,
   onClose,
   onOpenSkills,
@@ -67,8 +78,14 @@ export default function WorkbenchDock({
   activeLab,
   onRecommendationsChange,
   preferredLabView,
+  preferredToolTab,
+  externalArtifactDraft,
 }: WorkbenchDockProps) {
+  const { toast } = useToast();
   const [policyOpen, setPolicyOpen] = useState(false);
+  const [codecOpen, setCodecOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [catalog, setCatalog] = useState<SkillCatalog | null>(null);
   const [records, setRecords] = useState<LearningRecords | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -79,6 +96,7 @@ export default function WorkbenchDock({
   const [offlineGoal, setOfflineGoal] = useState("");
   const [artifactDraft, setArtifactDraft] = useState<ArtifactDraft | null>(null);
   const draftSeq = useRef(0);
+  const appliedExternalKey = useRef<number | null>(null);
   const keys = useRef(new LearningRequestKeys());
   const scope = useRef(sessionId);
   scope.current = sessionId;
@@ -114,6 +132,13 @@ export default function WorkbenchDock({
     setArtifactDraft(null);
     keys.current = new LearningRequestKeys();
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!externalArtifactDraft || appliedExternalKey.current === externalArtifactDraft.key) return;
+    appliedExternalKey.current = externalArtifactDraft.key;
+    setArtifactDraft(externalArtifactDraft);
+    toast({ title: "Loaded into Notebook draft", detail: externalArtifactDraft.title, tone: "info" });
+  }, [externalArtifactDraft, toast]);
 
   useEffect(() => {
     if (sessionId) {
@@ -163,9 +188,57 @@ export default function WorkbenchDock({
     });
   }
 
+  async function exportWriteup() {
+    if (!sessionId || exporting) return;
+    setExporting(true);
+    try {
+      const [liveState, latestRecords] = await Promise.all([
+        fetchLiveCtfs(sessionId).catch(() => null),
+        fetchLearningRecords(sessionId).catch(() => records),
+      ]);
+      const artifactContents: Record<string, string> = {};
+      const artifacts = (latestRecords?.attempts ?? []).flatMap((a) => a.artifacts);
+      await Promise.all(
+        artifacts.slice(0, 25).map(async (art) => {
+          try {
+            const loaded = await fetchArtifact(sessionId, art.id);
+            artifactContents[art.id] = loaded.content;
+          } catch {
+            // Leave digest summary when content is unavailable
+          }
+        }),
+      );
+      const md = buildSessionWriteupMarkdown({
+        title: goal || "NoeSIS Session",
+        goal,
+        sessionId,
+        ctfs: liveState?.ctfs ?? [],
+        records: latestRecords,
+        artifactContents,
+      });
+      const slug = (goal || "noesis-writeup")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 48) || "noesis-writeup";
+      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${slug}.md`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast({ title: "Writeup exported", detail: `${slug}.md`, tone: "success" });
+    } catch (failure) {
+      toast({ title: "Export failed", detail: errorMessage(failure), tone: "danger" });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
     <aside className="flex h-full flex-col bg-sidebar/95" aria-label="Session workbench">
-      <header className="flex h-13 shrink-0 items-center gap-2 border-b border-line px-3.5">
+      <header className="ops-header flex h-13 shrink-0 items-center gap-2 border-b border-line px-3.5">
         <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-ink uppercase">
           Workbench
         </span>
@@ -182,16 +255,84 @@ export default function WorkbenchDock({
           <Icon name="info" className="h-3 w-3" />
           Guided
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="ml-auto rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
-          aria-label="Close workbench dock"
-          title="Hide workbench (Ctrl+\)"
-        >
-          <Icon name="x" className="h-4 w-4" />
-        </button>
+        <div className="ml-auto flex items-center gap-1">
+          {sessionId && (
+            <>
+              <button
+                type="button"
+                onClick={() => setCodecOpen((v) => !v)}
+                className={`rounded-md p-1.5 transition-colors ${
+                  codecOpen
+                    ? "bg-accent-soft text-accent"
+                    : "text-muted hover:bg-hover hover:text-ink"
+                }`}
+                aria-label="Toggle Codec & JWT Inspector"
+                title="Codec & JWT Inspector"
+              >
+                <Icon name="key" className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTimelineOpen(true)}
+                className="rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
+                aria-label="Open session audit timeline"
+                title="Session audit timeline"
+              >
+                <Icon name="clock" className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => void exportWriteup()}
+                className="rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink disabled:opacity-40"
+                aria-label="Export session writeup as Markdown"
+                title="Export Markdown writeup"
+              >
+                <Icon name="file-text" className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+          {onToggleExpand && (
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="hidden rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink xl:inline-flex"
+              aria-label={expanded ? "Restore workbench width" : "Expand workbench width"}
+              title={expanded ? "Restore width" : "Expand width"}
+            >
+              <Icon name={expanded ? "minimize" : "maximize"} className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md p-1.5 text-muted transition-colors hover:bg-hover hover:text-ink"
+            aria-label="Close workbench dock"
+            title="Hide workbench (Ctrl/⌘+\)"
+          >
+            <Icon name="x" className="h-4 w-4" />
+          </button>
+        </div>
       </header>
+
+      {codecOpen && (
+        <div className="shrink-0 max-h-[55%] overflow-y-auto border-b border-line bg-card/70 p-3.5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-[10px] font-semibold tracking-[0.14em] text-accent uppercase">
+              Codec &amp; JWT Inspector
+            </span>
+            <button
+              type="button"
+              onClick={() => setCodecOpen(false)}
+              className="rounded p-0.5 text-faint hover:text-ink"
+              aria-label="Close Codec Inspector"
+            >
+              <Icon name="x" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <CodecInspector onCaptureToNotebook={sessionId ? captureArtifact : undefined} />
+        </div>
+      )}
 
       {policyOpen && (
         <div className="shrink-0 space-y-1.5 border-b border-line bg-card px-3.5 py-2.5 text-[11px] leading-5 text-muted">
@@ -270,68 +411,81 @@ export default function WorkbenchDock({
         </div>
       ) : (
         <>
-          <div
-            className="grid shrink-0 grid-cols-3 gap-1 border-b border-line px-3 py-2"
-            role="tablist"
-            aria-label="Workbench sections"
-          >
-            {(
-              [
-                {
-                  id: "lab" as const,
-                  label: "Lab",
-                  icon: "terminal" as const,
-                  badge: activeLab
-                    ? activeLab.lab_status === "running"
-                      ? "live"
-                      : "1"
-                    : null,
-                },
-                {
-                  id: "notebook" as const,
-                  label: "Notebook",
-                  icon: "book" as const,
-                  badge: artifactCount > 0 ? String(artifactCount) : null,
-                },
-                {
-                  id: "rubric" as const,
-                  label: "Rubric",
-                  icon: "clipboard" as const,
-                  badge: null,
-                },
-              ]
-            ).map((item) => {
-              const selected = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => onTabChange(item.id)}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${
-                    selected
-                      ? "bg-hover text-ink"
-                      : "text-muted hover:bg-hover/50 hover:text-ink"
-                  }`}
-                >
-                  <Icon name={item.icon} className="h-3.5 w-3.5" />
-                  <span>{item.label}</span>
-                  {item.badge === "live" ? (
-                    <span className="h-1.5 w-1.5 rounded-full bg-success" />
-                  ) : item.badge ? (
-                    <span className="rounded bg-app px-1 font-mono text-[9px] text-faint">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
+          <div className="shrink-0 border-b border-line px-3 py-2">
+            <div
+              className="grid grid-cols-3 gap-1 rounded-xl border border-line bg-app/80 p-1"
+              role="tablist"
+              aria-label="Workbench sections"
+            >
+              {(
+                [
+                  {
+                    id: "lab" as const,
+                    label: "Lab",
+                    icon: "terminal" as const,
+                    badge: activeLab
+                      ? activeLab.lab_status === "running"
+                        ? "live"
+                        : "1"
+                      : null,
+                  },
+                  {
+                    id: "notebook" as const,
+                    label: "Notebook",
+                    icon: "book" as const,
+                    badge: artifactCount > 0 ? String(artifactCount) : null,
+                  },
+                  {
+                    id: "rubric" as const,
+                    label: "Rubric",
+                    icon: "clipboard" as const,
+                    badge: null,
+                  },
+                ]
+              ).map((item) => {
+                const selected = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => onTabChange(item.id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-all ${
+                      selected
+                        ? "ops-card bg-card text-ink shadow-xs"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    <Icon
+                      name={item.icon}
+                      className={`h-3.5 w-3.5 ${selected ? "text-accent" : ""}`}
+                    />
+                    <span>{item.label}</span>
+                    {item.badge === "live" ? (
+                      <span className="h-1.5 w-1.5 rounded-full bg-success ring-2 ring-success/25" />
+                    ) : item.badge ? (
+                      <span className="rounded bg-app px-1 font-mono text-[9px] text-faint">
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
             {tab === "lab" && (
-              <Suspense fallback={<p className="text-xs text-faint">Loading lab cockpit…</p>}>
+              <Suspense
+                fallback={
+                  <div className="space-y-3" role="status" aria-label="Loading lab cockpit">
+                    <div className="ops-shimmer h-8 rounded-lg" />
+                    <div className="ops-shimmer h-36 rounded-xl" />
+                    <div className="ops-shimmer h-28 rounded-xl" />
+                  </div>
+                }
+              >
                 <LiveCtfPanel
                   key={sessionId}
                   sessionId={sessionId}
@@ -346,6 +500,7 @@ export default function WorkbenchDock({
                   onCaptureToNotebook={captureArtifact}
                   onRecommendationsChange={onRecommendationsChange}
                   preferredSubView={preferredLabView}
+                  preferredToolTab={preferredToolTab}
                 />
               </Suspense>
             )}
@@ -385,12 +540,16 @@ export default function WorkbenchDock({
                     )
                     .catch((failure) => setError(errorMessage(failure)));
                 }}
-                onSubmitArtifact={(data) => {
-                  if (!attempt) return Promise.resolve(false);
+                onSubmitArtifact={async (data) => {
+                  if (!attempt) return false;
                   const payload = { ...data, reviewed_for_secrets: true as const };
-                  return mutate("artifact", payload, (request_id) =>
+                  const ok = await mutate("artifact", payload, (request_id) =>
                     addArtifact(sessionId, attempt.id, { ...payload, request_id }),
                   );
+                  if (ok) {
+                    toast({ title: "Saved to Notebook", detail: data.title, tone: "success" });
+                  }
+                  return ok;
                 }}
                 onSubmitExposure={(data) => {
                   if (!attempt) return Promise.resolve(false);
@@ -417,7 +576,14 @@ export default function WorkbenchDock({
             {tab === "rubric" && (
               <div className="space-y-3">
                 {attempt ? (
-                  <Suspense fallback={<p className="text-xs text-faint">Loading rubric…</p>}>
+                  <Suspense
+                    fallback={
+                      <div className="space-y-2.5" role="status" aria-label="Loading rubric">
+                        <div className="ops-shimmer h-10 rounded-xl" />
+                        <div className="ops-shimmer h-28 rounded-xl" />
+                      </div>
+                    }
+                  >
                     <FormativePanel
                       sessionId={sessionId}
                       attemptId={attempt.id}
@@ -450,6 +616,14 @@ export default function WorkbenchDock({
             )}
           </div>
         </>
+      )}
+
+      {sessionId && (
+        <SessionTimelineModal
+          open={timelineOpen}
+          sessionId={sessionId}
+          onClose={() => setTimelineOpen(false)}
+        />
       )}
     </aside>
   );

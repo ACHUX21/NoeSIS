@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { safeLocalLabUrl, sourceRequirementBadge } from "../lib/live-ctfs";
 import type { ArchiveCandidate, LiveCtf, SourceRequirement } from "../types";
+import { useToast } from "./ToastHost";
 import { Icon } from "./icons";
 
 interface ChatChallengeCardsProps {
@@ -52,6 +53,7 @@ export default function ChatChallengeCards({
   onLaunchChallenge,
   onOpenArchive,
 }: ChatChallengeCardsProps) {
+  const { toast } = useToast();
   const [filter, setFilter] = useState<"all" | SourceRequirement["mode"]>("all");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
@@ -80,8 +82,15 @@ export default function ChatChallengeCards({
       await onLaunchChallenge(candidate);
       setConfirmingId(null);
       setAuthorized(false);
+      toast({
+        title: `Preparing lab: ${candidate.title}`,
+        detail: "Track live build progress in the Workbench.",
+        tone: "info",
+      });
     } catch (err) {
-      setLaunchError(err instanceof Error ? err.message : "Could not launch this challenge.");
+      const msg = err instanceof Error ? err.message : "Could not launch this challenge.";
+      setLaunchError(msg);
+      toast({ title: "Could not launch lab", detail: msg, tone: "danger" });
     } finally {
       setLaunchingId(null);
     }
@@ -167,9 +176,9 @@ export default function ChatChallengeCards({
           return (
             <article
               key={candidate.id}
-              className={`group/card flex flex-col rounded-2xl border bg-card/85 p-3.5 transition-all ${
+              className={`ops-card-interactive group/card flex flex-col rounded-2xl border bg-card/85 p-3.5 ${
                 isThisActive
-                  ? "border-success/45 shadow-sm"
+                  ? "border-success/50 shadow-sm"
                   : "border-line hover:border-line-strong hover:bg-card"
               }`}
             >
@@ -218,7 +227,7 @@ export default function ChatChallengeCards({
               </p>
 
               {isExpanded && (
-                <div className="mt-2.5 space-y-1.5 rounded-xl border border-line/80 bg-app/60 px-2.5 py-2 text-[11px] text-muted">
+                <div className="animate-fade-up mt-2.5 space-y-1.5 rounded-xl border border-line/80 bg-app/60 px-2.5 py-2 text-[11px] text-muted">
                   <p className="truncate font-mono text-[10px] text-faint">{candidate.path}</p>
                   {sourceBadge && <p className="leading-4.5">{sourceBadge.reason}</p>}
                   {candidate.assessment?.reasons && candidate.assessment.reasons.length > 0 && (
@@ -232,7 +241,7 @@ export default function ChatChallengeCards({
               )}
 
               {isConfirming && (
-                <div className="mt-3 space-y-2 rounded-xl border border-accent/30 bg-accent-soft/40 p-2.5">
+                <div className="animate-fade-up mt-3 space-y-2 rounded-xl border border-accent/30 bg-accent-soft/40 p-2.5">
                   <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-4 text-ink">
                     <input
                       type="checkbox"

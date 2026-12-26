@@ -37,7 +37,7 @@ export default function InstantDrillsTab({
           </span>
         </div>
         <p className="mt-1 text-faint">
-          Six self-contained web security drills that boot in milliseconds on 127.0.0.1 with
+          {drills.length} self-contained web security drills that boot in milliseconds on 127.0.0.1 with
           fresh per-instance flags, HTTP Repeater support, and redacted source code.
         </p>
       </div>
@@ -64,7 +64,7 @@ export default function InstantDrillsTab({
           return (
             <article
               key={drill.id}
-              className="space-y-2.5 rounded-xl border border-line bg-app/50 p-3.5 transition-colors hover:border-line-strong"
+              className="ops-card-interactive space-y-2.5 rounded-xl border border-line bg-app/50 p-3.5 hover:border-line-strong hover:bg-card/80"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

@@ -2,7 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import ChatView from "./components/ChatView";
 import CommandPalette from "./components/CommandPalette";
 import SettingsView from "./components/SettingsView";
+import ShortcutsModal from "./components/ShortcutsModal";
 import Sidebar from "./components/Sidebar";
+import { useToast } from "./components/ToastHost";
 import {
   archiveSession,
   cancelTask,
@@ -15,6 +17,7 @@ import {
   fetchSessions,
   fetchSettings,
   launchBuiltinDrill,
+  renameSession,
   saveSettings,
   streamChat,
   transitionSession,
@@ -68,8 +71,11 @@ export default function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(loadSidebarCollapsed);
+  const { toast } = useToast();
   const [showArchived, setShowArchived] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [zenMode, setZenMode] = useState(false);
   const [drills, setDrills] = useState<BuiltinDrill[]>([]);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [catalog, setCatalog] = useState<ModelsResponse | null>(null);
@@ -187,15 +193,35 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K palette, Cmd/Ctrl+B sidebar.
+  // Global keyboard shortcuts: Cmd/Ctrl+K palette, Cmd/Ctrl+B sidebar, Alt+N new session, ? shortcuts.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setPaletteOpen((open) => !open);
       } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b") {
         event.preventDefault();
+        setZenMode(false);
         setSidebarCollapsed((v) => !v);
+      } else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setZenMode((v) => !v);
+      } else if (event.altKey && !event.metaKey && !event.ctrlKey && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        setActiveId(null);
+        setView("chat");
+        setSidebarOpen(false);
+      } else if (!isTyping && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "?") {
+        event.preventDefault();
+        setShortcutsOpen((open) => !open);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -333,8 +359,44 @@ export default function App() {
         setActiveId(null);
       }
       setSessionError(null);
+      toast({
+        title: archived ? "Session archived" : "Session restored",
+        detail: chat.title,
+        tone: "info",
+      });
     } catch (error) {
       setSessionError(errorMessage(error));
+    }
+  }
+
+  async function renameChat(id: string, goal: string) {
+    const chat = chats.find((item) => item.id === id);
+    const cleaned = goal.trim();
+    if (!chat?.sessionId || !cleaned) return;
+    try {
+      const updated = await renameSession(chat.sessionId, cleaned);
+      setChats((previous) =>
+        previous.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                title: titleFrom(updated.goal),
+                goal: updated.goal,
+                updatedAt: Date.now(),
+              }
+            : item,
+        ),
+      );
+      toast({
+        title: "Session renamed",
+        detail: titleFrom(updated.goal),
+        tone: "success",
+        durationMs: 2200,
+      });
+    } catch (error) {
+      const message = errorMessage(error);
+      setSessionError(message);
+      toast({ title: "Rename failed", detail: message, tone: "danger" });
     }
   }
 
@@ -352,8 +414,19 @@ export default function App() {
       setActiveId(restored.id);
       setView("chat");
       void refreshActiveLabs();
+      toast({
+        title: `Instant lab live: ${drill.title}`,
+        detail: "Isolated loopback drill ready in Workbench.",
+        tone: "success",
+      });
     } catch (error) {
-      setSessionError(errorMessage(error));
+      const message = errorMessage(error);
+      setSessionError(message);
+      toast({
+        title: "Could not launch drill",
+        detail: message,
+        tone: "danger",
+      });
     }
   }
 
@@ -662,6 +735,11 @@ export default function App() {
     void fetchModels(response.settings.provider, true)
       .then(setCatalog)
       .catch(() => undefined);
+    toast({
+      title: "Settings saved",
+      detail: `Provider: ${response.settings.provider}`,
+      tone: "success",
+    });
   }
 
   const providerConfig = settings ? settings.providers[settings.provider] : undefined;
@@ -684,9 +762,9 @@ export default function App() {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-50 w-68 shrink-0 overflow-hidden transition-[width,transform] duration-200 lg:static lg:z-auto lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-68 shrink-0 overflow-hidden transition-[width,transform] duration-200 ease-out lg:static lg:z-auto lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        } ${sidebarCollapsed ? "lg:w-0" : "lg:w-68"}`}
+        } ${zenMode ? "lg:w-0 lg:border-r-0" : sidebarCollapsed ? "lg:w-[60px]" : "lg:w-68"}`}
       >
         <Sidebar
           chats={chats}
@@ -698,14 +776,17 @@ export default function App() {
           configured={configured}
           profile={profile}
           theme={theme}
+          collapsed={sidebarCollapsed}
           onSelect={selectChat}
           onNewChat={newChat}
           onArchive={(id, archived) => {
             void archiveChat(id, archived);
           }}
+          onRename={renameChat}
           showArchived={showArchived}
           onToggleArchived={() => setShowArchived((value) => !value)}
           onOpenCommandPalette={() => setPaletteOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onOpenSettings={() => {
             setSettingsTab("provider");
             setView("settings");
@@ -723,6 +804,7 @@ export default function App() {
           onOpenSkills={openSkills}
           onTheme={setTheme}
           onCollapse={() => setSidebarCollapsed(true)}
+          onExpand={() => setSidebarCollapsed(false)}
           onClose={() => setSidebarOpen(false)}
         />
       </div>
@@ -782,6 +864,8 @@ export default function App() {
             <LabWorkspace
               onOpenSession={openServerSession}
               onDiscover={newChat}
+              drills={drills}
+              onLaunchDrill={launchInstantDrill}
               sidebarCollapsed={sidebarCollapsed}
               onToggleSidebar={toggleSidebar}
               onLabMutated={() => {
@@ -810,6 +894,13 @@ export default function App() {
             onSelectEffort={selectEffort}
             sidebarCollapsed={sidebarCollapsed}
             onToggleSidebar={toggleSidebar}
+            zenMode={zenMode}
+            onToggleZenMode={() => setZenMode((v) => !v)}
+            onRenameSession={
+              activeChat?.sessionId
+                ? (goal) => renameChat(activeChat.id, goal)
+                : undefined
+            }
             onSessionState={() => {
               void changeSessionState();
             }}
@@ -838,12 +929,17 @@ export default function App() {
           setSettingsTab("provider");
           setView("settings");
         }}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onToggleSidebar={toggleSidebar}
+        onToggleZenMode={() => setZenMode((v) => !v)}
         onSelectChat={selectChat}
         onLaunchDrill={(drill) => {
           void launchInstantDrill(drill);
         }}
         onTheme={setTheme}
       />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

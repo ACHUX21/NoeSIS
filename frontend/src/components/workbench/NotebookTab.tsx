@@ -136,7 +136,7 @@ export default function NotebookTab({
 
       {attempt ? (
         <div className="space-y-3">
-          <div className="space-y-1.5 rounded-xl border border-line bg-card p-3">
+          <div className="ops-card space-y-1.5 rounded-xl border border-line bg-card p-3">
             <div className="flex items-start justify-between gap-2">
               <h4 className="font-display text-sm font-semibold text-ink">{attempt.title}</h4>
               <span
@@ -169,7 +169,7 @@ export default function NotebookTab({
           </div>
 
           <form
-            className="space-y-2.5 rounded-xl border border-line bg-card p-3"
+            className="ops-card space-y-2.5 rounded-xl border border-line bg-card p-3"
             onSubmit={(event) => {
               event.preventDefault();
               void onSubmitArtifact({

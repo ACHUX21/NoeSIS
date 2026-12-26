@@ -11,6 +11,7 @@ import { LearningRequestKeys } from "../lib/learning";
 import { feedbackValue } from "../lib/formative";
 import type { FormativeFeedback } from "../types";
 import { Icon } from "./icons";
+import { useToast } from "./ToastHost";
 
 const outlineBtn =
   "inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-app/60 px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink disabled:cursor-not-allowed disabled:opacity-40";
@@ -43,6 +44,7 @@ export default function FormativePanel({
   onBusyChange,
   onRequestExaminer,
 }: Props) {
+  const { toast } = useToast();
   const [data, setData] = useState<FormativeFeedback | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -140,9 +142,10 @@ export default function FormativePanel({
         </p>
       )}
       {!data && !error && (
-        <p role="status" className="text-xs text-faint">
-          Loading rubric state…
-        </p>
+        <div className="space-y-2.5" role="status" aria-label="Loading rubric state">
+          <div className="ops-shimmer h-10 rounded-xl" />
+          <div className="ops-shimmer h-28 rounded-xl" />
+        </div>
       )}
 
       {data?.status === "not_attached" && (
@@ -159,9 +162,10 @@ export default function FormativePanel({
                 disabled={!writable || busy}
                 onClick={() => {
                   const payload = { rubric_hash: rubric.revision_hash };
-                  void mutate("bind", payload, (request_id) =>
-                    bindFormativeRubric(sessionId, attemptId, { ...payload, request_id }),
-                  );
+                  void mutate("bind", payload, async (request_id) => {
+                    await bindFormativeRubric(sessionId, attemptId, { ...payload, request_id });
+                    toast({ title: "Formative rubric attached", detail: rubric.version, tone: "success" });
+                  });
                 }}
               >
                 <Icon name="clipboard" className="h-3.5 w-3.5" />

@@ -5,7 +5,12 @@ import { THEME_VALUES } from "./themes.js";
 const CHATS_KEY = "noesis.chats.v1";
 const THEME_KEY = "noesis.theme";
 const SIDEBAR_KEY = "noesis.sidebar.collapsed";
+const DOCK_WIDTH_KEY = "noesis.workbench.width";
 const MAX_CHATS = 40;
+
+export const DEFAULT_DOCK_WIDTH = 440;
+export const MIN_DOCK_WIDTH = 360;
+export const MAX_DOCK_WIDTH = 760;
 
 export function emptyUsage(): Usage {
   return {
@@ -300,6 +305,30 @@ export function loadSidebarCollapsed(): boolean {
 export function saveSidebarCollapsed(collapsed: boolean): void {
   try {
     localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");
+  } catch {
+    // ignore
+  }
+}
+
+export function clampDockWidth(width: number): number {
+  if (!Number.isFinite(width)) return DEFAULT_DOCK_WIDTH;
+  return Math.max(MIN_DOCK_WIDTH, Math.min(MAX_DOCK_WIDTH, Math.round(width)));
+}
+
+export function loadDockWidth(): number {
+  try {
+    const raw = localStorage.getItem(DOCK_WIDTH_KEY);
+    if (!raw) return DEFAULT_DOCK_WIDTH;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampDockWidth(parsed) : DEFAULT_DOCK_WIDTH;
+  } catch {
+    return DEFAULT_DOCK_WIDTH;
+  }
+}
+
+export function saveDockWidth(width: number): void {
+  try {
+    localStorage.setItem(DOCK_WIDTH_KEY, String(clampDockWidth(width)));
   } catch {
     // ignore
   }

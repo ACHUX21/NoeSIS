@@ -48,6 +48,11 @@
   --tn-selection: #33467c;
   --tn-shadow: 0 20px 50px -28px rgba(0, 0, 0, 0.85);
   --tn-glow: rgba(122, 162, 247, 0.16);
+  --tn-specular: rgba(255, 255, 255, 0.065);
+  --tn-glass: color-mix(in srgb, var(--tn-card) 82%, transparent);
+  --tn-header-bg: color-mix(in srgb, var(--tn-app) 80%, transparent);
+  --tn-glow-purple: color-mix(in srgb, var(--tn-purple) 14%, transparent);
+  --tn-card-shadow-hover: 0 12px 28px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px color-mix(in srgb, var(--tn-accent) 22%, transparent);
 }
 
 [data-theme="light"] {
@@ -72,6 +77,9 @@
   --tn-selection: #b7c1e3;
   --tn-shadow: 0 20px 50px -30px rgba(55, 96, 191, 0.28);
   --tn-glow: rgba(46, 125, 233, 0.14);
+  --tn-specular: rgba(255, 255, 255, 0.78);
+  --tn-glass: color-mix(in srgb, var(--tn-card) 88%, transparent);
+  --tn-card-shadow-hover: 0 12px 26px -18px rgba(55, 96, 191, 0.34), 0 0 0 1px color-mix(in srgb, var(--tn-accent) 26%, transparent);
 }
 
 [data-theme="storm"] {
@@ -216,6 +224,9 @@
   --tn-selection: #ccd0da;
   --tn-shadow: 0 20px 50px -30px rgba(76, 79, 105, 0.25);
   --tn-glow: rgba(30, 102, 245, 0.12);
+  --tn-specular: rgba(255, 255, 255, 0.78);
+  --tn-glass: color-mix(in srgb, var(--tn-card) 88%, transparent);
+  --tn-card-shadow-hover: 0 12px 26px -18px rgba(76, 79, 105, 0.28), 0 0 0 1px color-mix(in srgb, var(--tn-accent) 26%, transparent);
 }
 
 [data-theme="rose-pine"] {
@@ -288,6 +299,9 @@
   --tn-selection: #dfdad9;
   --tn-shadow: 0 20px 50px -30px rgba(87, 82, 121, 0.2);
   --tn-glow: rgba(144, 122, 169, 0.14);
+  --tn-specular: rgba(255, 255, 255, 0.78);
+  --tn-glass: color-mix(in srgb, var(--tn-card) 88%, transparent);
+  --tn-card-shadow-hover: 0 12px 26px -18px rgba(87, 82, 121, 0.24), 0 0 0 1px color-mix(in srgb, var(--tn-accent) 26%, transparent);
 }
 
 html,
@@ -344,6 +358,77 @@ body {
   background-size: 100% 100%, 24px 24px;
 }
 
+.ops-canvas {
+  background-image:
+    radial-gradient(58% 42% at 50% 0%, var(--tn-glow), transparent 72%),
+    radial-gradient(40% 35% at 92% 18%, var(--tn-glow-purple), transparent 75%),
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--tn-line-strong) 34%, transparent) 1px, transparent 0);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+}
+
+.ops-header {
+  background: var(--tn-header-bg);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.ops-card {
+  box-shadow: inset 0 1px 0 var(--tn-specular);
+}
+
+.ops-card-interactive {
+  box-shadow: inset 0 1px 0 var(--tn-specular);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    box-shadow 0.2s ease,
+    background-color 0.18s ease;
+}
+
+.ops-card-interactive:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 var(--tn-specular), var(--tn-card-shadow-hover);
+}
+
+.ops-card-interactive:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.ops-composer {
+  background: var(--tn-glass);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  box-shadow: inset 0 1px 0 var(--tn-specular), var(--tn-shadow);
+}
+
+.ops-composer:focus-within {
+  box-shadow:
+    inset 0 1px 0 var(--tn-specular),
+    0 0 0 3px color-mix(in srgb, var(--tn-accent) 16%, transparent),
+    var(--tn-shadow);
+}
+
+/* Syntax highlighting tokens mapped strictly to theme variables */
+.tok-kw { color: var(--tn-purple); }
+.tok-str { color: var(--tn-success); }
+.tok-num { color: var(--tn-warn); }
+.tok-fn { color: var(--tn-accent); }
+.tok-com { color: var(--tn-faint); font-style: italic; }
+.tok-tag { color: var(--tn-danger); }
+.tok-key { color: var(--tn-accent); }
+.tok-op { color: var(--tn-muted); }
+
+/* Accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--tn-accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
 .logo-mark {
   display: inline-block;
   flex: none;
@@ -373,6 +458,92 @@ body {
   animation: noesis-fade-up 0.18s ease-out;
 }
 
+@keyframes noesis-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-scale-in {
+  animation: noesis-scale-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes noesis-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: noesis-toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes noesis-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ops-shimmer {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--tn-hover) 65%, transparent) 25%,
+    color-mix(in srgb, var(--tn-line-strong) 48%, transparent) 50%,
+    color-mix(in srgb, var(--tn-hover) 65%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: noesis-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes noesis-dash-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.ops-edge-flow {
+  stroke-dasharray: 6 6;
+  animation: noesis-dash-flow 1.2s linear infinite;
+}
+
+@keyframes noesis-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+  88% { transform: translateX(2px); }
+}
+
+.animate-shake {
+  animation: noesis-shake 0.32s ease-in-out;
+}
+
+@keyframes noesis-solve-pop {
+  0% { transform: scale(0.97); opacity: 0.7; }
+  55% { transform: scale(1.015); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.animate-solve-pop {
+  animation: noesis-solve-pop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @keyframes noesis-blink {
   0%,
   100% {
@@ -392,8 +563,18 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
+  .animate-scale-in,
+  .animate-toast-in,
+  .ops-shimmer,
+  .ops-edge-flow,
+  .animate-shake,
+  .animate-solve-pop,
   .caret::after {
     animation: none;
+  }
+
+  .ops-card-interactive:hover:not(:disabled) {
+    transform: none;
   }
 }
 

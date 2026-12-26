@@ -9,7 +9,7 @@ try {
   const compile = spawnSync("tsc", [
     "--ignoreConfig", "--target", "ES2022", "--module", "esnext",
     "--moduleResolution", "bundler", "--skipLibCheck",
-    "--outDir", output, "src/lib/storage.ts", "src/lib/api.ts", "src/lib/learning.ts", "src/lib/live-ctfs.ts", "src/lib/formative.ts", "src/lib/format.ts", "src/lib/skill-workspace.ts", "src/lib/router.ts",
+    "--outDir", output, "src/lib/storage.ts", "src/lib/api.ts", "src/lib/learning.ts", "src/lib/live-ctfs.ts", "src/lib/formative.ts", "src/lib/format.ts", "src/lib/skill-workspace.ts", "src/lib/router.ts", "src/lib/highlight.ts", "src/lib/codec.ts", "src/lib/http-tools.ts", "src/lib/export-writeup.ts",
   ], { stdio: "inherit" });
   if (compile.status !== 0) {
     process.exitCode = compile.status ?? 1;

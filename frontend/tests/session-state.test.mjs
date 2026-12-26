@@ -28,8 +28,36 @@ const { archiveSession, launchBuiltinDrill, probeLiveLab, previewLiveSource, upl
 const { parseRoute, formatRoute } = await import(
   pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/router.js"))
 );
-const { restoreSessionSummary } = await import(
+const { restoreSessionSummary, clampDockWidth, MIN_DOCK_WIDTH, MAX_DOCK_WIDTH, DEFAULT_DOCK_WIDTH } = await import(
   pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/storage.js"))
+);
+const { tokenizeLine, tryPrettyJson, buildCurlCommand, formatBytes } = await import(
+  pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/highlight.js"))
+);
+const {
+  base64Encode,
+  base64Decode,
+  urlEncode,
+  urlDecode,
+  hexEncode,
+  hexDecode,
+  htmlEncode,
+  htmlDecode,
+  inspectToken,
+  encodeBase64UrlJson,
+} = await import(pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/codec.js")));
+const {
+  parseRawHttpRequest,
+  extractSetCookies,
+  mergeCookieHeader,
+  mergeHeaderLine,
+  diffLines,
+} = await import(pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/http-tools.js")));
+const { buildSessionWriteupMarkdown } = await import(
+  pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/export-writeup.js"))
+);
+const { renameSession, fetchSessionEvents, fetchArtifactIntegrity } = await import(
+  pathToFileURL(join(process.env.NOESIS_TEST_BUILD, "lib/api.js"))
 );
 
 test("lab workspace filters and cursors are encoded without trusting local history", async () => {
@@ -548,4 +576,184 @@ test("profile avatar upload and delete use dedicated binary image endpoints", as
     assert.equal(calls[1].method, "DELETE");
     assert.equal(removed.has_avatar, false);
   } finally { global.fetch = originalFetch; }
+});
+
+test("tokenizeLine is lossless across languages and highlights key tokens", () => {
+  const samples = [
+    ["json", '  "token": "abc", "count": 42, "ok": true'],
+    ["http", "GET /api/diagnostics HTTP/1.1"],
+    ["http", "X-Diagnostics-Token: secret-value"],
+    ["python", "def check_auth(user): # verify session"],
+    ["js", "const res = await fetch('/api/me'); // check"],
+    ["sql", "SELECT id, name FROM users WHERE id = 1 -- comment"],
+    ["html", '<a href="/home" data-id="7">hello</a>'],
+    ["bash", 'curl -H "Accept: application/json" "$URL" # probe'],
+  ];
+  for (const [lang, line] of samples) {
+    const tokens = tokenizeLine(line, lang);
+    assert.equal(tokens.map((t) => t.text).join(""), line, `lossless ${lang}: ${line}`);
+  }
+  assert.ok(tokenizeLine('  "key": 123', "json").some((t) => t.type === "key"));
+  assert.ok(tokenizeLine('  "key": 123', "json").some((t) => t.type === "num"));
+  assert.ok(tokenizeLine("def foo(): # note", "python").some((t) => t.type === "kw"));
+  assert.ok(tokenizeLine("def foo(): # note", "python").some((t) => t.type === "com"));
+  assert.ok(tokenizeLine("POST /login HTTP/1.1", "http").some((t) => t.type === "kw"));
+});
+
+test("tryPrettyJson formats valid JSON and leaves plain text unchanged", () => {
+  const ok = tryPrettyJson('{"a":1,"b":[2,3]}');
+  assert.equal(ok.isJson, true);
+  assert.equal(ok.text, '{\n  "a": 1,\n  "b": [\n    2,\n    3\n  ]\n}');
+
+  const raw = tryPrettyJson("not json");
+  assert.equal(raw.isJson, false);
+  assert.equal(raw.text, "not json");
+});
+
+test("buildCurlCommand escapes single quotes and formats method, headers, and body", () => {
+  const cmd = buildCurlCommand({
+    url: "http://127.0.0.1:41234/api/items",
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Note": "it's ok" },
+    body: '{"name":"test\'s"}',
+  });
+  assert.match(cmd, /^curl -i/);
+  assert.match(cmd, /-X 'POST'/);
+  assert.match(cmd, /-H 'X-Note: it'\\''s ok'/);
+  assert.match(cmd, /--data-raw '\{"name":"test'\\''s"\}'/);
+  assert.match(cmd, /'http:\/\/127\.0\.0\.1:41234\/api\/items'$/);
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(2048), "2.0 KB");
+});
+
+test("clampDockWidth bounds persisted workbench width safely", () => {
+  assert.equal(clampDockWidth(120), MIN_DOCK_WIDTH);
+  assert.equal(clampDockWidth(2000), MAX_DOCK_WIDTH);
+  assert.equal(clampDockWidth(512.4), 512);
+  assert.equal(clampDockWidth(Number.NaN), DEFAULT_DOCK_WIDTH);
+});
+
+test("codec helpers round-trip UTF-8 strings and inspect JWT / Base64 JSON tokens", () => {
+  const sample = '{"user":"alex","note":"café <script>&"}';
+  const b64 = base64Encode(sample);
+  assert.equal(b64.ok, true);
+  assert.equal(base64Decode(b64.output).output, sample);
+
+  const b64u = encodeBase64UrlJson(sample);
+  assert.equal(b64u.ok, true);
+  assert.equal(b64u.output.includes("="), false);
+
+  const url = urlEncode("a=1&b=hello world");
+  assert.equal(urlDecode(url.output).output, "a=1&b=hello world");
+
+  const hex = hexEncode("NoeSIS!");
+  assert.equal(hexDecode(hex.output).output, "NoeSIS!");
+
+  const htm = htmlEncode('<a href="x">&\'</a>');
+  assert.equal(htmlDecode(htm.output).output, '<a href="x">&\'</a>');
+
+  const hdr = base64Encode('{"alg":"none","typ":"JWT"}', true).output;
+  const pay = base64Encode('{"sub":"alex","exp":1700000000}', true).output;
+  const inspected = inspectToken(`Bearer ${hdr}.${pay}.`, 1750000000 * 1000);
+  assert.equal(inspected.ok, true);
+  assert.equal(inspected.data.kind, "jwt");
+  assert.equal(inspected.data.alg, "none");
+  assert.ok(inspected.data.warnings.some((w) => /none/i.test(w)));
+  assert.ok(inspected.data.claims.some((c) => c.key === "exp" && c.status === "expired"));
+
+  const cookie = inspectToken(`session=${base64Encode('{"user":"guest","role":"learner"}', true).output}`);
+  assert.equal(cookie.ok, true);
+  assert.equal(cookie.data.kind, "base64_json");
+  assert.equal(cookie.data.payload.role, "learner");
+});
+
+test("http-tools parse raw requests, merge cookies/headers, and diff lines", () => {
+  const parsed = parseRawHttpRequest(
+    "POST /api/admin/export HTTP/1.1\r\nHost: 127.0.0.1:41234\r\nContent-Length: 9\r\nX-Gateway-Role: admin\r\n\r\n{\"ok\":1}",
+  );
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.data.method, "POST");
+  assert.equal(parsed.data.path, "/api/admin/export");
+  assert.equal(parsed.data.headersText, "X-Gateway-Role: admin");
+  assert.equal(parsed.data.body, '{"ok":1}');
+
+  const cookies = extractSetCookies([
+    { name: "Set-Cookie", value: "session=abc123; HttpOnly; SameSite=Lax" },
+    { name: "X-Other", value: "ignored" },
+  ]);
+  assert.equal(cookies.length, 1);
+  assert.equal(cookies[0].pair, "session=abc123");
+
+  const merged = mergeCookieHeader("X-Test: 1\nCookie: session=old; theme=dark", cookies);
+  assert.equal(merged, "X-Test: 1\nCookie: session=abc123; theme=dark");
+
+  const upserted = mergeHeaderLine("X-Role: guest", "x-role: admin");
+  assert.equal(upserted, "x-role: admin");
+
+  const diff = diffLines("line1\nold\nline3", "line1\nnew\nline3\nline4");
+  assert.equal(diff.added, 2);
+  assert.equal(diff.removed, 1);
+  assert.equal(diff.truncated, false);
+});
+
+test("export writeup markdown includes honest notice, lab table, and artifact content", () => {
+  const md = buildSessionWriteupMarkdown({
+    title: "RBAC Drill",
+    goal: "Audit proxy header trust",
+    sessionId: "session_123",
+    createdAt: Date.parse("2026-12-26T06:00:00Z"),
+    ctfs: [{
+      id: "live_1", session_id: "session_123", attempt_id: "att_1",
+      status: "solved", lab_status: "stopped", runtime_mode: "builtin_loopback",
+      lab_url: null, expires_at: null, points: 100, hints_used: 0, hint_cost: 5,
+      flag_check_ready: false, source_files: ["rbac.py"], setup_required: null,
+      created_at: "2026-12-26T06:00:00Z", completed_at: "2026-12-26T06:05:00Z",
+      challenge: {
+        id: "c1", title: "Proxy Role Header", description: "", path: "builtin/role-escalation-boundary",
+        revision: "builtin", source_url: "", snapshot_hash: "", source_identity_hash: "",
+        skill_id: "web.authorization", topic: "web", year: null, topic_match_verified: true,
+        source_files: ["rbac.py"],
+      },
+    }],
+    records: {
+      ontology_version: "web-0.1",
+      active_attempt_id: null,
+      attempts: [{
+        id: "att_1", title: "Proxy Role Header", challenge_key: "builtin:rbac",
+        challenge_version: null, family_key: null, ontology_version: "web-0.1",
+        objective: "Check X-Gateway-Role", skill_ids: ["web.authorization"],
+        status: "closed", prior_exposure_snapshot: { status: "no_known_exposure", refs: [] },
+        assistance_count: 0, assistance: [], exposures: [],
+        artifacts: [{ id: "art_1", title: "OPTIONS probe", kind: "http_exchange", digest: "a".repeat(64), size: 42, share_with_agents: true, validation_status: "unvalidated" }],
+        reflection: "", outcome: "stopped",
+        independent_evidence: false, proficiency: null,
+      }],
+    },
+    artifactContents: { art_1: "OPTIONS /api/admin/export HTTP/1.1" },
+  });
+  assert.match(md, /# RBAC Drill/);
+  assert.match(md, /not.*independent proficiency/i);
+  assert.match(md, /Proxy Role Header/);
+  assert.match(md, /OPTIONS \/api\/admin\/export HTTP\/1\.1/);
+});
+
+test("renameSession, fetchSessionEvents, and fetchArtifactIntegrity call expected routes", async () => {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, opts) => {
+    calls.push({ url, method: opts?.method ?? "GET", body: opts?.body ? JSON.parse(opts.body) : null });
+    return new Response("{}");
+  };
+  try {
+    await renameSession("session_1", "New study goal");
+    await fetchSessionEvents("session_1");
+    await fetchArtifactIntegrity();
+    assert.equal(calls[0].url, "/api/sessions/session_1");
+    assert.equal(calls[0].method, "PATCH");
+    assert.deepEqual(calls[0].body, { goal: "New study goal" });
+    assert.equal(calls[1].url, "/api/sessions/session_1/events");
+    assert.equal(calls[2].url, "/api/artifacts/integrity");
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
